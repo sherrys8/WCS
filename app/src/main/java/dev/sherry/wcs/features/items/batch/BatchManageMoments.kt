@@ -78,7 +78,6 @@ import dev.sherry.wcs.ui.utils.showComposeDialog
 import dev.sherry.wcs.utils.HostInfo
 import dev.sherry.wcs.utils.WeLogger
 import dev.sherry.wcs.utils.android.showToast
-import java.lang.reflect.Modifier
 import java.util.Date
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
@@ -238,7 +237,7 @@ object BatchManageMoments : ClickableFeature(), IResolveDex {
         matcher {
             returnType(methodAddDeleteItem.data.declaredClassName)
             paramCount = 0
-            modifiers = Modifier.STATIC
+            modifiers = java.lang.reflect.Modifier.STATIC
             usingEqStrings("getSnsAsyncQueueMgr", "com.tencent.mm.plugin.sns.model.SnsCore")
         }
     }
@@ -255,7 +254,7 @@ object BatchManageMoments : ClickableFeature(), IResolveDex {
         matcher {
             returnType(methodDeleteLocalPost.data.declaredClassName)
             paramCount = 0
-            modifiers = Modifier.STATIC
+            modifiers = java.lang.reflect.Modifier.STATIC
             usingEqStrings("getSnsInfoStorage", "com.tencent.mm.plugin.sns.model.SnsCore")
         }
     }
@@ -271,7 +270,7 @@ object BatchManageMoments : ClickableFeature(), IResolveDex {
         matcher {
             returnType(methodDeleteLocalComments.data.declaredClassName)
             paramCount = 0
-            modifiers = Modifier.STATIC
+            modifiers = java.lang.reflect.Modifier.STATIC
             usingEqStrings("getSnsCommentStg", "com.tencent.mm.plugin.sns.model.SnsCore")
         }
     }
@@ -279,7 +278,7 @@ object BatchManageMoments : ClickableFeature(), IResolveDex {
     private val methodRemoveCollapseId by dexMethod {
         matcher {
             paramTypes("long")
-            modifiers = Modifier.STATIC
+            modifiers = java.lang.reflect.Modifier.STATIC
             usingEqStrings("removeCollapseSnsId", "com.tencent.mm.plugin.sns.storage.SnsCollapseInfo")
         }
     }

@@ -307,6 +307,7 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.dynamicanimation)
     implementation(libs.androidx.appcompat)
+    implementation(libs.androidx.exifinterface)
     implementation(libs.android.material)
     implementation(libs.androidx.activity)
     implementation(libs.androidx.compose.ui)
