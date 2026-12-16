@@ -4857,4 +4857,113 @@
     <string name="db_music_login_expired">豆包登录态可能已过期，请在 API配置中更新 Cookie</string>
     <string name="db_music_rate_limited">豆包已限流，请停止重试并稍后再试</string>
     <string name="db_music_verification">请先到豆包网页完成账号验证后再试</string>
+
+    <!-- 禁用朋友圈折叠 -->
+    <string name="feature_disable_moments_folding_name">禁用朋友圈折叠</string>
+    <string name="feature_disable_moments_folding_description">请求微信返回不折叠的朋友圈, 启用后请刷新朋友圈</string>
+
+    <!-- 隐藏公众号未读红点 -->
+    <string name="feature_hide_official_accounts_unread_dot_name">隐藏公众号未读红点</string>
+    <string name="feature_hide_official_accounts_unread_dot_description">会话列表中的「公众号」入口不再显示未读红点</string>
+
+    <!-- 消息删除动画 -->
+    <string name="feature_message_deletion_animation_name">消息删除动画</string>
+    <string name="feature_message_deletion_animation_description">删除消息时, 消息化为粒子消散, 其余消息平滑归位 (Telegram 风格)</string>
+
+    <!-- 批量管理朋友圈 -->
+    <string name="feature_batch_manage_moments_name">批量管理朋友圈</string>
+    <string name="feature_batch_manage_moments_description">打开自己的朋友圈，批量删除已加载的朋友圈</string>
+    <string name="batch_manage_moments_multi_select">多选</string>
+    <string name="batch_manage_moments_select_all">全选已加载</string>
+    <string name="batch_manage_moments_nothing_selected">请至少选择一条朋友圈</string>
+    <string name="batch_manage_moments_confirm_title">删除所选朋友圈？</string>
+    <plurals name="batch_manage_moments_confirm_message"><item quantity="other">将删除已选中的 %1$d 条已加载朋友圈。向下滚动后加载的更早内容不在本次范围内。</item></plurals>
+    <plurals name="batch_manage_moments_delete_count"><item quantity="other">删除 %1$d 条</item></plurals>
+    <string name="batch_manage_moments_delete_warning">此操作不可撤销。确认后会退出多选模式，并逐条执行删除。</string>
+    <string name="batch_manage_moments_cancel_title">正在收尾</string>
+    <string name="batch_manage_moments_current_post">正在处理：%1$s · %2$s</string>
+    <string name="batch_manage_moments_between_posts">正在等待处理下一条</string>
+    <string name="batch_manage_moments_wait_current">等待当前项完成</string>
+    <string name="batch_manage_moments_summary_description">关闭结果后将刷新朋友圈列表。</string>
+    <string name="batch_manage_moments_success_short">成功</string>
+    <string name="batch_manage_moments_skipped_count">未处理：%1$d 条</string>
+    <string name="batch_manage_moments_type_result">%1$d 条 · %2$d 成功</string>
+    <string name="batch_manage_moments_progress_title">正在删除朋友圈</string>
+    <string name="batch_manage_moments_progress">已处理 %1$d / %2$d</string>
+    <string name="batch_manage_moments_summary_title">删除完成</string>
+    <string name="batch_manage_moments_summary_title_canceled">删除已取消</string>
+    <string name="batch_manage_moments_summary_total">总数</string>
+    <string name="batch_manage_moments_summary_success">服务器确认成功</string>
+    <string name="batch_manage_moments_summary_failed">失败</string>
+    <string name="batch_manage_moments_summary_skipped">未处理</string>
+    <string name="batch_manage_moments_summary_by_kind">按类型（成功 / 总数）</string>
+    <string name="batch_manage_moments_kind_text">文字</string>
+    <string name="batch_manage_moments_kind_image">图片</string>
+    <string name="batch_manage_moments_kind_live_photo">实况照片</string>
+    <string name="batch_manage_moments_kind_video">视频</string>
+    <string name="batch_manage_moments_kind_link">链接</string>
+    <string name="batch_manage_moments_kind_music">音乐</string>
+    <string name="batch_manage_moments_kind_other">其他</string>
+
+    <!-- 强开实况照片 -->
+    <string name="feature_unlock_live_photos_name">强开实况照片</string>
+    <string name="feature_unlock_live_photos_description">开启聊天和朋友圈实况照片。系统提供实现时直接使用系统，否则由内置实现处理标准 JPEG 实况照片。</string>
+    <string name="live_photo_force_wekit">强制使用内置后端</string>
+    <string name="live_photo_force_wekit_description">即使系统提供实况实现，也使用内置后端。重启微信后生效。</string>
+    <string name="live_photo_oplus_compatibility">OPlus 兼容性选项</string>
+    <string name="live_photo_oplus_compatibility_description">提高单文件实况照片在欧加系统相册中的兼容性。仅影响内置后端，下次保存生效。</string>
+    <string name="live_photo_vivo_compatibility">Vivo 兼容性选项</string>
+    <string name="live_photo_vivo_compatibility_description">提高来自 Vivo 系统的实况照片保存兼容性。仅影响内置后端，下次保存生效。</string>
+    <string name="live_photo_vivo_compatibility_disabled">关闭</string>
+    <string name="live_photo_vivo_compatibility_dual_file">Vivo V1 双文件格式</string>
+    <string name="live_photo_vivo_compatibility_single_file">Vivo V2 单文件格式</string>
+    <string name="live_photo_vivo_compatibility_standard">标准实况照片格式</string>
+    <string name="live_photo_current_backend">当前实际后端</string>
+    <string name="live_photo_backend_inactive">功能未运行</string>
+    <string name="live_photo_backend_system">系统实现</string>
+    <string name="live_photo_backend_wekit">内置实现</string>
+    <string name="live_photo_backend_unknown">实现来源未确认，保留现有调用</string>
+
+    <!-- 屏蔽消息与自定义通知 -->
+    <string name="feature_block_messages_name">屏蔽消息</string>
+    <string name="feature_block_messages_description">在消息入库和通知前丢弃匹配的消息</string>
+    <string name="block_messages_global_summary">所有聊天的默认屏蔽规则</string>
+    <string name="block_messages_active">启用规则</string>
+    <string name="block_messages_active_on">应用此作用域的规则</string>
+    <string name="block_messages_active_off">此作用域内的消息不处理</string>
+    <string name="block_messages_block_all">全部屏蔽</string>
+    <string name="block_messages_block_all_on">丢弃所有消息，忽略排除与其他规则</string>
+    <string name="block_messages_block_all_off">使用下方规则</string>
+    <string name="block_messages_block">屏蔽消息</string>
+    <string name="block_messages_block_on">匹配的消息会被丢弃</string>
+    <string name="block_messages_block_off">此处不屏蔽任何消息（排除）</string>
+    <string name="block_messages_text_only">仅文本与引用</string>
+    <string name="block_messages_text_only_on">仅匹配文本或引用消息</string>
+    <string name="block_messages_text_only_off">匹配所有消息类型</string>
+    <string name="block_messages_text_keyword">文本关键词（每行一个）</string>
+    <string name="block_messages_text_keyword_hint">文本关键词 — 文本需包含其一</string>
+    <string name="block_messages_reset">恢复跟随上级</string>
+    <string name="feature_custom_notifications_name">自定义通知</string>
+    <string name="feature_custom_notifications_description">按聊天过滤通知：免打扰、静音时段、忽略微信免打扰、静音、@所有人/@我与成员过滤</string>
+    <string name="custom_notify_global_summary">所有聊天的默认通知规则</string>
+    <string name="custom_notify_enabled">应用通知规则</string>
+    <string name="custom_notify_enabled_on">以下规则生效</string>
+    <string name="custom_notify_enabled_off">微信按原样处理通知</string>
+    <string name="custom_notify_mode_notify">通知</string>
+    <string name="custom_notify_mode_dnd">免打扰</string>
+    <string name="custom_notify_sound">声音</string>
+    <string name="custom_notify_sound_off">静音</string>
+    <string name="custom_notify_ringtone_default">启用声音</string>
+    <string name="custom_notify_ignore_dnd">忽略微信免打扰</string>
+    <string name="custom_notify_ignore_dnd_on">已静音的聊天也通知</string>
+    <string name="custom_notify_ignore_dnd_off">遵循微信的静音设置</string>
+    <string name="custom_notify_mute_window">静音时段</string>
+    <string name="custom_notify_mute_window_off">不启用静音时段</string>
+    <string name="custom_notify_mute_start">开始时间</string>
+    <string name="custom_notify_mute_end">结束时间</string>
+    <string name="custom_notify_mentions">群聊通知过滤</string>
+    <string name="custom_notify_block_at_all">屏蔽 @所有人 通知</string>
+    <string name="custom_notify_block_at_me">屏蔽 @我 通知</string>
+    <string name="custom_notify_senders_only_label">仅通知这些成员（每行一个）</string>
+    <string name="custom_notify_senders_block_label">永不通知这些成员（每行一个）</string>
 </resources>

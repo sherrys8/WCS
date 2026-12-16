@@ -4826,4 +4826,113 @@ Time: {time}</string>
     <string name="db_music_login_expired">Doubao login may have expired; update the Cookie in API Configuration</string>
     <string name="db_music_rate_limited">Doubao rate limit reached; stop retrying and try again later</string>
     <string name="db_music_verification">Complete account verification on the Doubao website before trying again</string>
+
+    <!-- 禁用朋友圈折叠 -->
+    <string name="feature_disable_moments_folding_name">Disable Moments folding</string>
+    <string name="feature_disable_moments_folding_description">Request unfolded Moments posts from WeChat, please refresh Moments after enabling</string>
+
+    <!-- 隐藏公众号未读红点 -->
+    <string name="feature_hide_official_accounts_unread_dot_name">Hide Official Accounts unread dot</string>
+    <string name="feature_hide_official_accounts_unread_dot_description">Stop the Official Accounts entry in the chat list from showing a red unread dot</string>
+
+    <!-- 消息删除动画 -->
+    <string name="feature_message_deletion_animation_name">Message deletion animation</string>
+    <string name="feature_message_deletion_animation_description">When a message is deleted, it disintegrates into particles and the remaining messages slide smoothly into place (Telegram style).</string>
+
+    <!-- 批量管理朋友圈 -->
+    <string name="feature_batch_manage_moments_name">Batch manage Moments</string>
+    <string name="feature_batch_manage_moments_description">Open your own Moments and delete several loaded posts at once</string>
+    <string name="batch_manage_moments_multi_select">Select multiple</string>
+    <string name="batch_manage_moments_select_all">Select all loaded</string>
+    <string name="batch_manage_moments_nothing_selected">Select at least one post</string>
+    <string name="batch_manage_moments_confirm_title">Delete selected posts?</string>
+    <plurals name="batch_manage_moments_confirm_message"><item quantity="one">Delete the %1$d selected, loaded post. Older posts loaded later are outside this batch.</item><item quantity="other">Delete the %1$d selected, loaded posts. Older posts loaded later are outside this batch.</item></plurals>
+    <plurals name="batch_manage_moments_delete_count"><item quantity="one">Delete %1$d post</item><item quantity="other">Delete %1$d posts</item></plurals>
+    <string name="batch_manage_moments_delete_warning">This cannot be undone. Deletion exits selection mode and processes posts one at a time.</string>
+    <string name="batch_manage_moments_cancel_title">Finishing the current post</string>
+    <string name="batch_manage_moments_current_post">Processing: %1$s · %2$s</string>
+    <string name="batch_manage_moments_between_posts">Waiting for the next post</string>
+    <string name="batch_manage_moments_wait_current">Waiting for current post</string>
+    <string name="batch_manage_moments_summary_description">The Moments list will refresh when you close the results.</string>
+    <string name="batch_manage_moments_success_short">Succeeded</string>
+    <string name="batch_manage_moments_skipped_count">Not processed: %1$d</string>
+    <string name="batch_manage_moments_type_result">%1$d total · %2$d succeeded</string>
+    <string name="batch_manage_moments_progress_title">Deleting Moments</string>
+    <string name="batch_manage_moments_progress">Processed %1$d / %2$d</string>
+    <string name="batch_manage_moments_summary_title">Deletion finished</string>
+    <string name="batch_manage_moments_summary_title_canceled">Deletion canceled</string>
+    <string name="batch_manage_moments_summary_total">Total</string>
+    <string name="batch_manage_moments_summary_success">Confirmed by server</string>
+    <string name="batch_manage_moments_summary_failed">Failed</string>
+    <string name="batch_manage_moments_summary_skipped">Not processed</string>
+    <string name="batch_manage_moments_summary_by_kind">By type (confirmed / total)</string>
+    <string name="batch_manage_moments_kind_text">Text</string>
+    <string name="batch_manage_moments_kind_image">Images</string>
+    <string name="batch_manage_moments_kind_live_photo">Live Photos</string>
+    <string name="batch_manage_moments_kind_video">Videos</string>
+    <string name="batch_manage_moments_kind_link">Links</string>
+    <string name="batch_manage_moments_kind_music">Music</string>
+    <string name="batch_manage_moments_kind_other">Other</string>
+
+    <!-- 强开实况照片 -->
+    <string name="feature_unlock_live_photos_name">Unlock live photos</string>
+    <string name="feature_unlock_live_photos_description">Enable live photos in chats and Moments. Use the system implementation when present, otherwise use the built-in implementation for standard JPEG Motion Photos.</string>
+    <string name="live_photo_force_wekit">Force built-in backend</string>
+    <string name="live_photo_force_wekit_description">Use the built-in backend even when a system implementation exists. Takes effect after restarting WeChat.</string>
+    <string name="live_photo_oplus_compatibility">OPlus compatibility option</string>
+    <string name="live_photo_oplus_compatibility_description">Improve compatibility with OPlus Gallery for single-file exports. Only affects the built-in backend; takes effect on the next save.</string>
+    <string name="live_photo_vivo_compatibility">Vivo compatibility option</string>
+    <string name="live_photo_vivo_compatibility_description">Improve saving compatibility for Motion Photos from Vivo systems. Only affects the built-in backend; takes effect on the next save.</string>
+    <string name="live_photo_vivo_compatibility_disabled">Off</string>
+    <string name="live_photo_vivo_compatibility_dual_file">Vivo V1 dual-file format</string>
+    <string name="live_photo_vivo_compatibility_single_file">Vivo V2 single-file format</string>
+    <string name="live_photo_vivo_compatibility_standard">Standard Motion Photo format</string>
+    <string name="live_photo_current_backend">Current backend</string>
+    <string name="live_photo_backend_inactive">Feature inactive</string>
+    <string name="live_photo_backend_system">System implementation</string>
+    <string name="live_photo_backend_wekit">Built-in implementation</string>
+    <string name="live_photo_backend_unknown">Implementation source unknown; existing methods pass through</string>
+
+    <!-- 屏蔽消息与自定义通知 -->
+    <string name="feature_block_messages_name">Block messages</string>
+    <string name="feature_block_messages_description">Drop matching incoming messages before they are stored or notified</string>
+    <string name="block_messages_global_summary">Default block rules for every chat</string>
+    <string name="block_messages_active">Apply rules</string>
+    <string name="block_messages_active_on">Rules in this scope are applied</string>
+    <string name="block_messages_active_off">Leave messages in this scope alone</string>
+    <string name="block_messages_block_all">Block everything</string>
+    <string name="block_messages_block_all_on">Every message is dropped, ignoring exclusions and other rules</string>
+    <string name="block_messages_block_all_off">Use the rules below</string>
+    <string name="block_messages_block">Block messages</string>
+    <string name="block_messages_block_on">Matching messages are dropped</string>
+    <string name="block_messages_block_off">Nothing is blocked here (exclusion)</string>
+    <string name="block_messages_text_only">Only text and quotes</string>
+    <string name="block_messages_text_only_on">Only text or quote messages are matched</string>
+    <string name="block_messages_text_only_off">All message types are matched</string>
+    <string name="block_messages_text_keyword">Text keywords (one per line)</string>
+    <string name="block_messages_text_keyword_hint">Text keywords — text must contain one of them</string>
+    <string name="block_messages_reset">Reset to follow parent</string>
+    <string name="feature_custom_notifications_name">Custom notifications</string>
+    <string name="feature_custom_notifications_description">Per-chat notification filters: do not disturb, quiet hours, ignore WeChat mute, silent, @all/@me and member filters</string>
+    <string name="custom_notify_global_summary">Default notification rules for every chat</string>
+    <string name="custom_notify_enabled">Apply notification rules</string>
+    <string name="custom_notify_enabled_on">The rules below apply</string>
+    <string name="custom_notify_enabled_off">WeChat handles notifications as usual</string>
+    <string name="custom_notify_mode_notify">Notify</string>
+    <string name="custom_notify_mode_dnd">Do not disturb</string>
+    <string name="custom_notify_sound">Sound</string>
+    <string name="custom_notify_sound_off">Silent</string>
+    <string name="custom_notify_ringtone_default">Sound enabled</string>
+    <string name="custom_notify_ignore_dnd">Ignore WeChat mute</string>
+    <string name="custom_notify_ignore_dnd_on">Notify muted chats too</string>
+    <string name="custom_notify_ignore_dnd_off">Follow WeChat’s mute setting</string>
+    <string name="custom_notify_mute_window">Quiet hours</string>
+    <string name="custom_notify_mute_window_off">No quiet hours</string>
+    <string name="custom_notify_mute_start">Start time</string>
+    <string name="custom_notify_mute_end">End time</string>
+    <string name="custom_notify_mentions">Group notification filters</string>
+    <string name="custom_notify_block_at_all">Hide @all notifications</string>
+    <string name="custom_notify_block_at_me">Hide @me notifications</string>
+    <string name="custom_notify_senders_only_label">Only notify these members (one per line)</string>
+    <string name="custom_notify_senders_block_label">Never notify these members (one per line)</string>
 </resources>

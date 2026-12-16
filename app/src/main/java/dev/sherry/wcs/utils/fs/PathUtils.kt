@@ -13,6 +13,7 @@ import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import kotlin.io.path.Path
 import kotlin.io.path.createDirectories
+import kotlin.io.path.deleteIfExists
 import kotlin.io.path.inputStream
 import kotlin.io.path.moveTo
 import kotlin.io.path.outputStream
@@ -43,3 +44,10 @@ fun Path.copyFrom(input: InputStream, vararg options: OpenOption): Long =
 /** Copies this path into [output] and closes the input stream opened for the path. */
 fun Path.copyTo(output: OutputStream, vararg options: OpenOption): Long =
     inputStream(*options).use { it.copyTo(output) }
+
+fun Path.tryDelete(): Boolean =
+    try {
+        deleteIfExists()
+    } catch (_: java.io.IOException) {
+        false
+    }

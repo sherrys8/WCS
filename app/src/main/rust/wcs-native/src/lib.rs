@@ -9,6 +9,7 @@ mod chroot_cleanup;
 mod crash_handler;
 mod crash_triggerer;
 mod logging;
+mod motion_photo;
 mod owned_process;
 mod pty;
 mod read_receipts_server;
