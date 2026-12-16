@@ -1,5 +1,8 @@
 package dev.sherry.wcs.features.items
 
+import androidx.annotation.StringRes
+import dev.sherry.wcs.R
+
 /** 消息类别 — 供屏蔽消息/自定义通知等按类型过滤的规则共用。 */
 enum class MessageKind {
     TEXT,
@@ -26,6 +29,30 @@ enum class MessageKind {
     /** 文本与引用：关键词规则会检查的类别。 */
     val isTextLike: Boolean
         get() = this == TEXT || this == QUOTE
+
+    /** 供设置界面与通知详情使用的类别名称。 */
+    @get:StringRes
+    val labelRes: Int
+        get() = when (this) {
+            TEXT -> R.string.message_type_text
+            QUOTE -> R.string.message_type_quote
+            IMAGE -> R.string.message_type_image
+            VIDEO -> R.string.message_type_video
+            VOICE -> R.string.message_type_voice
+            LINK -> R.string.message_type_link
+            MUSIC -> R.string.message_type_music
+            MINI_PROGRAM -> R.string.message_kind_mini_program
+            CARD -> R.string.message_type_card
+            EMOJI -> R.string.message_type_sticker
+            RED_PACKET -> R.string.message_type_red_packet
+            TRANSFER -> R.string.message_type_transfer
+            VOIP -> R.string.message_type_voip
+            LOCATION -> R.string.message_type_location
+            SYSTEM -> R.string.message_type_system
+            PAT -> R.string.message_type_pat
+            CHANNELS_VIDEO -> R.string.message_type_account_video
+            UNKNOWN -> R.string.message_type_unknown
+        }
 
     companion object {
         private val APP_TYPE_REGEX =

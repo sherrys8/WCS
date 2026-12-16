@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
@@ -36,6 +37,7 @@ import dev.sherry.wcs.features.items.AutomationKeywordMode
 import dev.sherry.wcs.features.items.AutomationKeywordRule
 import dev.sherry.wcs.features.items.MessageKind
 import dev.sherry.wcs.ui.content.AlertDialogContent
+import dev.sherry.wcs.ui.content.ContactsSelector
 import dev.sherry.wcs.ui.content.Button
 import dev.sherry.wcs.ui.content.TextButton
 import dev.sherry.wcs.ui.content.m3.SegmentedColumn
@@ -177,6 +179,26 @@ object BlockMessages : ClickableFeature(), IResolveDex {
             else -> rule.matches(kind, text)
         }
 
+    /** 对话分组快捷屏蔽：为 [talkers] 设置或清除 `blockAll`（保留其它规则）。 */
+    fun setBlockAll(talkers: Collection<String>, blocked: Boolean) {
+        if (talkers.isEmpty()) return
+        store.update { config ->
+            val contacts = config.contacts.toMutableMap()
+            talkers.forEach { talker ->
+                val current = contacts[talker] ?: BlockRule()
+                if (blocked) {
+                    contacts[talker] = current.copy(blockAll = true)
+                } else {
+                    val next = current.copy(blockAll = false)
+                    if (next == BlockRule()) contacts.remove(talker) else contacts[talker] = next
+                }
+            }
+            config.copy(contacts = contacts)
+        }
+    }
+
+    fun isBlockAll(talker: String): Boolean = store.get().contacts[talker]?.blockAll == true
+
     // ---- 设置界面 -------------------------------------------------------------------------------
 
     override fun onClick(context: ComponentActivity) {
@@ -216,7 +238,7 @@ object BlockMessages : ClickableFeature(), IResolveDex {
                 text = {
                     Column(Modifier.verticalScroll(rememberScrollState())) {
                         SegmentedColumn(contentPadding = PaddingValues(0.dp)) {
-                            RuleItems(rule = draft, onChange = { draft = it })
+                            RuleItems(context = context, rule = draft, onChange = { draft = it })
                         }
                     }
                 },
@@ -453,7 +475,7 @@ object BlockMessages : ClickableFeature(), IResolveDex {
                 text = {
                     Column(Modifier.verticalScroll(rememberScrollState())) {
                         SegmentedColumn(contentPadding = PaddingValues(0.dp)) {
-                            RuleItems(rule = draft, onChange = { draft = it })
+                            RuleItems(context = context, rule = draft, onChange = { draft = it })
                             if (hasOverride) {
                                 item {
                                     TextButton(
@@ -484,6 +506,7 @@ object BlockMessages : ClickableFeature(), IResolveDex {
     }
 
     private fun SegmentedColumnScope.RuleItems(
+        context: Context,
         rule: BlockRule,
         onChange: (BlockRule) -> Unit,
     ) {
@@ -527,30 +550,19 @@ object BlockMessages : ClickableFeature(), IResolveDex {
             )
         }
         item {
-            val textOnly = !rule.types.all
-            SwitchWidget(
-                iconPlaceholder = false,
-                title = stringResource(R.string.block_messages_text_only),
-                description =
-                    stringResource(
-                        if (textOnly) R.string.block_messages_text_only_on
-                        else R.string.block_messages_text_only_off,
-                    ),
-                checked = textOnly,
-                onCheckedChange = { onlyText ->
-                    onChange(
-                        rule.copy(
-                            types =
-                                if (onlyText) {
-                                    MessageTypesRule(
-                                        all = false,
-                                        kinds = setOf(MessageKind.TEXT, MessageKind.QUOTE),
-                                    )
-                                } else {
-                                    MessageTypesRule()
-                                }
-                        )
-                    )
+            val summary =
+                if (rule.types.all) {
+                    stringResource(R.string.block_messages_types_all)
+                } else {
+                    stringResource(R.string.block_messages_types_selected, rule.types.kinds.size)
+                }
+            NavigationRow(
+                title = stringResource(R.string.block_messages_types),
+                description = summary,
+                onClick = {
+                    showTypesDialog(context, rule.types) { types ->
+                        onChange(rule.copy(types = types))
+                    }
                 },
             )
         }
@@ -558,6 +570,68 @@ object BlockMessages : ClickableFeature(), IResolveDex {
             KeywordField(
                 rule = rule,
                 onChange = onChange,
+            )
+        }
+    }
+
+    private fun showTypesDialog(
+        context: Context,
+        initial: MessageTypesRule,
+        onChange: (MessageTypesRule) -> Unit,
+    ) {
+        showComposeDialog(context) {
+            var draft by remember { mutableStateOf(initial) }
+            AlertDialogContent(
+                modifier = Modifier.fillMaxWidth().fillMaxHeight(),
+                title = { Text(stringResource(R.string.block_messages_types)) },
+                text = {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        SegmentedColumn(contentPadding = PaddingValues(0.dp)) {
+                            item {
+                                SwitchWidget(
+                                    iconPlaceholder = false,
+                                    title = stringResource(R.string.block_messages_types_all),
+                                    description =
+                                        stringResource(
+                                            if (draft.all) R.string.block_messages_types_all_on
+                                            else R.string.block_messages_types_all_off,
+                                        ),
+                                    checked = draft.all,
+                                    onCheckedChange = { draft = draft.copy(all = it) },
+                                )
+                            }
+                            if (!draft.all) {
+                                MessageKind.entries.forEach { kind ->
+                                    item {
+                                        SwitchWidget(
+                                            iconPlaceholder = false,
+                                            title = stringResource(kind.labelRes),
+                                            description = "",
+                                            checked = kind in draft.kinds,
+                                            onCheckedChange = { checked ->
+                                                draft =
+                                                    draft.copy(
+                                                        kinds =
+                                                            if (checked) draft.kinds + kind
+                                                            else draft.kinds - kind
+                                                    )
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            onChange(draft)
+                            onDismiss()
+                        }
+                    ) { Text(stringResource(R.string.dialog_confirm)) }
+                },
+                dismissButton = { TextButton(onDismiss) { Text(stringResource(R.string.dialog_cancel)) } },
             )
         }
     }
@@ -616,4 +690,100 @@ object BlockMessages : ClickableFeature(), IResolveDex {
         runCatching { WeDatabaseApi.getFriends() + WeDatabaseApi.getGroups() }
             .onFailure { WeLogger.e(TAG, "failed to load contacts", it) }
             .getOrDefault(emptyList())
+}
+
+/**
+ * 对话分组长按菜单的快捷屏蔽：把分组内所有会话设为全部屏蔽（或解除该屏蔽）。
+ */
+fun showConversationGroupBlockDialog(
+    context: Context,
+    groupName: String,
+    conversationIds: List<String>,
+) {
+    if (conversationIds.isEmpty()) {
+        showToast(context, context.getString(R.string.block_messages_group_empty))
+        return
+    }
+    val blocked = conversationIds.filter(BlockMessages::isBlockAll)
+    showComposeDialog(context) {
+        AlertDialogContent(
+            title = { Text(stringResource(R.string.block_messages_group_title, groupName)) },
+            text = {
+                Text(
+                    stringResource(
+                        R.string.block_messages_group_summary,
+                        conversationIds.size,
+                        blocked.size,
+                    )
+                )
+            },
+            dismissButton = {
+                TextButton(onDismiss) { Text(stringResource(R.string.dialog_cancel)) }
+            },
+            confirmButton = {
+                Row {
+                    TextButton(
+                        enabled = blocked.isNotEmpty(),
+                        onClick = {
+                            onDismiss()
+                            pickAndApplyBlock(context, blocked, block = false)
+                        },
+                    ) {
+                        Text(stringResource(R.string.block_messages_group_unblock))
+                    }
+                    TextButton(
+                        onClick = {
+                            onDismiss()
+                            pickAndApplyBlock(context, conversationIds, block = true)
+                        },
+                    ) {
+                        Text(stringResource(R.string.block_messages_group_block))
+                    }
+                }
+            },
+        )
+    }
+}
+
+private fun pickAndApplyBlock(context: Context, ids: List<String>, block: Boolean) {
+    val known =
+        runCatching { WeDatabaseApi.getFriends() + WeDatabaseApi.getGroups() }
+            .onFailure { WeLogger.e("BlockMessages", "failed to load contacts for group block", it) }
+            .getOrDefault(emptyList())
+            .associateBy { it.wxId }
+    val contacts =
+        ids.map { id ->
+            known[id]
+                ?: object : IWeContact {
+                    override val wxId = id
+                    override val nickname = WeDatabaseApi.getDisplayName(id)
+                    override val displayName = nickname
+                    override val avatarUrl = ""
+                }
+        }
+    val title =
+        context.getString(
+            if (block) R.string.block_messages_group_pick_block
+            else R.string.block_messages_group_pick_unblock
+        )
+    showComposeDialog(context) {
+        ContactsSelector(
+            title = title,
+            contacts = contacts,
+            initialSelectedWxIds = ids.toSet(),
+            onDismiss = onDismiss,
+        ) { selected ->
+            val updated =
+                runCatching {
+                        BlockMessages.setBlockAll(selected, block)
+                        if (block && !BlockMessages.isEnabled) BlockMessages.applyToggle(true)
+                    }
+                    .onFailure {
+                        WeLogger.e("BlockMessages", "failed to update group block", it)
+                    }
+                    .isSuccess
+            if (updated) showToast(context, context.getString(R.string.settings_saved))
+            onDismiss()
+        }
+    }
 }

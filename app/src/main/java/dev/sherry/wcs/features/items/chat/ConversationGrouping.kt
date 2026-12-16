@@ -68,6 +68,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.composables.icons.materialsymbols.MaterialSymbols
 import com.composables.icons.materialsymbols.outlined.Add
+import com.composables.icons.materialsymbols.outlined.Block
 import com.composables.icons.materialsymbols.outlined.Check
 import com.composables.icons.materialsymbols.outlined.Delete
 import com.composables.icons.materialsymbols.outlined.Edit
@@ -264,6 +265,13 @@ object ConversationGrouping : ClickableFeature(), IResolveDex {
                                             selectTab(ALL_TAB_ID)
                                         }
                                     }
+                                )
+                            },
+                            onBlockGroup = { group ->
+                                showConversationGroupBlockDialog(
+                                    context = context,
+                                    groupName = localizedGroupName(localizedContext, group),
+                                    conversationIds = getGroupMembers(group),
                                 )
                             },
                             onDeleteGroup = { group ->
@@ -919,6 +927,7 @@ object ConversationGrouping : ClickableFeature(), IResolveDex {
         onTabSelected: (String) -> Unit,
         onCreateGroup: () -> Unit,
         onEditGroup: (ChatGroup) -> Unit,
+        onBlockGroup: (ChatGroup) -> Unit,
         onDeleteGroup: (ChatGroup) -> Unit,
         onReorder: (List<String>) -> Unit,
         modifier: Modifier = Modifier,
@@ -1020,6 +1029,20 @@ object ConversationGrouping : ClickableFeature(), IResolveDex {
                                         }
                                     )
                                     if (!allTab) {
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.block_messages_group_action)) },
+                                            leadingIcon = {
+                                                Icon(
+                                                    imageVector = MaterialSymbols.Outlined.Block,
+                                                    contentDescription = stringResource(R.string.block_messages_group_action),
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                            },
+                                            onClick = {
+                                                menuForGroupId = null
+                                                onBlockGroup(group)
+                                            }
+                                        )
                                         DropdownMenuItem(
                                             text = { Text(stringResource(R.string.conversation_group_action_delete)) },
                                             leadingIcon = {
