@@ -121,30 +121,28 @@ object ParseVideo : ClickableFeature() {
 
     private const val TAG = "ParseVideo"
 
-    /** 主解析线路：api.51web.eu.org（抖音多清晰度无水印），token 由用户在设置里自带。 */
-    private const val PARSE_API_PRIMARY = "https://api.51web.eu.org/api/parse"
-    private const val PARSE_API_PRIMARY_ORIGIN = "https://api.51web.eu.org"
+    /** 主解析线路：bug 聚合 svparse 网关，需要 API Key（原备用线路3）。 */
+    private const val PARSE_API_PRIMARY = "https://api-new.ifphp.com/api/svparse"
+    private const val PARSE_API_PRIMARY_ORIGIN = "https://api-new.ifphp.com"
 
     /** 备用解析线路1：kit9 聚合解析。 */
     private const val PARSE_API = "https://apis.kit9.cn/api/aggregate_videos/api.php"
     private const val PARSE_API_ORIGIN = "https://apis.kit9.cn"
 
-    /** 备用解析线路2：bug 抖音原画（data.url 是原画直链，video_backup 给降级档位）。 */
-    private const val PARSE_API_BACKUP2 = "https://api.bugpk.com/api/douyin"
-    private const val PARSE_API_BACKUP2_ORIGIN = "https://api.bugpk.com"
-
-    /** 备用解析线路3：bug 聚合 svparse 网关，需要 API Key，响应结构与备用线路2 同构。 */
-    private const val PARSE_API_BACKUP3 = "https://api-new.ifphp.com/api/svparse"
-    private const val PARSE_API_BACKUP3_ORIGIN = "https://api-new.ifphp.com"
+    /** 备用解析线路2：cxzja 抖音无水印解析（支持原画），Token 走 Authorization Header。 */
+    private const val PARSE_API_BACKUP2 = "https://api.cxzja.cn/api/dyjx"
+    private const val PARSE_API_BACKUP2_ORIGIN = "https://api.cxzja.cn"
 
     private const val DEFAULT_BUFFER_SIZE = 8192
+
+    /** 旧「备用线路3」偏好值，启动时迁移到主线路。 */
+    private const val ROUTE_BACKUP3_LEGACY = "backup3"
 
     /** 线路选择（解析弹窗右上角可切换，持久化到偏好）。auto = 按默认优先级回退；其余固定走所选线路。 */
     private const val ROUTE_AUTO = "auto"
     private const val ROUTE_PRIMARY = "primary"
     private const val ROUTE_BACKUP = "backup"
     private const val ROUTE_BACKUP2 = "backup2"
-    private const val ROUTE_BACKUP3 = "backup3"
 
     private val urlRegex = Regex("""https?://[\w\-._~:/?#\[\]@!$&'()*+,;=%]+""")
 
@@ -163,12 +161,11 @@ object ParseVideo : ClickableFeature() {
     /** 当前解析线路（见 ROUTE_* 常量），手动弹窗与自动解析共用同一选择。 */
     private var parseRoute by prefOption("parse_video_route", ROUTE_AUTO)
 
-    /** 主线路请求的 pid 参数（线路1~线路7 → 数字 1~7），手动弹窗与自动解析共用。 */
-    private var parsePid by prefOption("parse_video_pid", 2)
+    /** 主线路 API Key，沿用旧备用线路3 的偏好键，避免已有配置失效；为空时 auto 直接走备用线路。 */
+    private var primaryKey by prefOption("parse_video_backup3_key", "")
 
-    /** 主线路 token，与汽水线路同思路由用户自带；为空时主线路不可用，auto 直接走备用线路。 */
-    private var primaryToken by prefOption("parse_video_primary_token", "")
-    private var backup3Key by prefOption("parse_video_backup3_key", "")
+    /** 备用线路2 Token，由用户自带；为空时该线路不可用。 */
+    private var backup2Token by prefOption("parse_video_backup2_token", "")
 
     private fun defaultSaveDir(): String =
         (KnownPaths.downloads / "ParseVideo").absolutePathString()
@@ -203,6 +200,7 @@ object ParseVideo : ClickableFeature() {
     }
 
     override fun onEnable() {
+        if (parseRoute == ROUTE_BACKUP3_LEGACY) parseRoute = ROUTE_PRIMARY
         WeChatInputBarMenuApi.addProvider(provider)
         WeMessageApi.methodMsgInfoHandleApiInsertMessage.hookBefore {
             if (!autoReply) return@hookBefore
@@ -218,8 +216,8 @@ object ParseVideo : ClickableFeature() {
     override fun onClick(context: androidx.activity.ComponentActivity) {
         showComposeDialog(context) {
             var autoReplyChecked by remember { mutableStateOf(autoReply) }
-            var primaryTokenState by remember { mutableStateOf(primaryToken) }
-            var backup3KeyState by remember { mutableStateOf(backup3Key) }
+            var primaryKeyState by remember { mutableStateOf(primaryKey) }
+            var backup2TokenState by remember { mutableStateOf(backup2Token) }
             var whitelistRevision by remember { mutableIntStateOf(0) }
             val whitelistCount = remember(whitelistRevision) { autoReplyWhitelist.size }
             AlertDialogContent(
@@ -274,16 +272,16 @@ object ParseVideo : ClickableFeature() {
                         SegmentedColumn(title = stringResource(R.string.parse_video_primary_route_group)) {
                             item {
                                 TextFieldDialogWidget(
-                                    title = stringResource(R.string.parse_video_primary_token),
-                                    value = primaryTokenState,
+                                    title = stringResource(R.string.parse_video_primary_key),
+                                    value = primaryKeyState,
                                     onValueChange = {
-                                        primaryTokenState = it
-                                        primaryToken = it.trim()
+                                        primaryKeyState = it
+                                        primaryKey = it.trim()
                                     },
-                                    dialogTitle = stringResource(R.string.parse_video_primary_token),
+                                    dialogTitle = stringResource(R.string.parse_video_primary_key),
                                     confirmLabel = stringResource(R.string.dialog_confirm),
                                     dismissLabel = stringResource(R.string.dialog_cancel),
-                                    valueHint = stringResource(R.string.parse_video_primary_token_hint),
+                                    valueHint = stringResource(R.string.parse_video_primary_key_hint),
                                     password = true,
                                 )
                             }
@@ -291,19 +289,19 @@ object ParseVideo : ClickableFeature() {
 
                         Spacer(Modifier.height(8.dp))
 
-                        SegmentedColumn(title = stringResource(R.string.parse_video_backup3_route_group)) {
+                        SegmentedColumn(title = stringResource(R.string.parse_video_backup2_route_group)) {
                             item {
                                 TextFieldDialogWidget(
-                                    title = stringResource(R.string.parse_video_backup3_key),
-                                    value = backup3KeyState,
+                                    title = stringResource(R.string.parse_video_backup2_token),
+                                    value = backup2TokenState,
                                     onValueChange = {
-                                        backup3KeyState = it
-                                        backup3Key = it.trim()
+                                        backup2TokenState = it
+                                        backup2Token = it.trim()
                                     },
-                                    dialogTitle = stringResource(R.string.parse_video_backup3_key),
+                                    dialogTitle = stringResource(R.string.parse_video_backup2_token),
                                     confirmLabel = stringResource(R.string.dialog_confirm),
                                     dismissLabel = stringResource(R.string.dialog_cancel),
-                                    valueHint = stringResource(R.string.parse_video_backup3_key_hint),
+                                    valueHint = stringResource(R.string.parse_video_backup2_token_hint),
                                     password = true,
                                 )
                             }
@@ -352,9 +350,9 @@ object ParseVideo : ClickableFeature() {
         val qualityList: List<Pair<String, String>> = emptyList(),
         /** 图集（图片列表，无视频时非空）。 */
         val imageList: List<String> = emptyList(),
-        /** 主线路直出封面；若与图集任一张相同则置空（以图集为准，UI 不再显示封面）。 */
+        /** 主线路与备用线路2直出封面；图集帖置空（以图集为准，UI 不再显示封面）。 */
         val coverUrl: String = "",
-        /** 备用线路1的多视频直链、备用线路2/3 的实况动图：不供逐档选择，下载时全部取下（qualityList 此时即视频列表，与图集同思路）。 */
+        /** 备用线路1的多视频直链、主线路/备用线路2 的实况动图：不供逐档选择，下载时全部取下（qualityList 此时即视频列表，与图集同思路）。 */
         val downloadAllVideos: Boolean = false,
     ) {
         /** 有没有可下载的动态内容：单视频直链在 data.video_link，多视频与实况直链在 qualityList。 */
@@ -390,37 +388,12 @@ object ParseVideo : ClickableFeature() {
         val avatar: String = "",
     )
 
-    // ==================== 主线路（api.51web.eu.org）数据模型 ====================
-
-    /** 51web 解析响应：{code, msg, data:{title, video_list:[{url,level,isDisclaimer}], cover, images}}（music 字段已不使用，靠 ignoreUnknownKeys 忽略） */
-    @Serializable
-    private data class PrimaryParseResult(
-        val code: Int = 0,
-        val msg: String = "",
-        val data: PrimaryParseData? = null,
-    )
-
-    @Serializable
-    private data class PrimaryParseData(
-        val title: String = "",
-        val cover: String = "",
-        val video_list: List<PrimaryVideoEntry> = emptyList(),
-        val images: List<String> = emptyList(),
-    )
-
-    @Serializable
-    private data class PrimaryVideoEntry(
-        val url: String = "",
-        val level: String = "",
-        val isDisclaimer: Boolean = false,
-    )
-
-    // ==================== bug 系线路（备用线路2 / 备用线路3）共用数据模型 ====================
+    // ==================== bug 系线路（主线路 / 备用线路2）共用数据模型 ====================
 
     /**
      * bug 系解析响应：{code, msg, platform, data:{title, cover, url, quality, label, images,
-     * live_photo, video_backup:[{label,quality,url}], author}}。svparse 网关多给一个 `data.label`（如「原画」），
-     * 抖音原画接口没有则回落到 quality。
+     * live_photo, video_backup:[{label,quality,resolution,url}], author}}。svparse 网关多给一个 `data.label`（如「原画」），
+     * cxzja 抖音原画接口的降级档用 `resolution`（如 1080p/720p/540p）代替 label/quality。
      *
      * 三种笔记形态实测（2026-10-15，两条线路各 3 条链接）：
      * - 视频：`type=video`，`url` 为原画直链，`images`/`live_photo` 为空数组。
@@ -462,6 +435,7 @@ object ParseVideo : ClickableFeature() {
     private data class BugVideo(
         val label: String = "",
         val quality: String = "",
+        val resolution: String = "",
         val width: Int = 0,
         val height: Int = 0,
         val size_label: String = "",
@@ -506,9 +480,8 @@ object ParseVideo : ClickableFeature() {
     }
 
     /**
-     * 解析接口请求：51web 对来源按请求头打分，OkHttp 默认 UA 得 0 分直接 403（响应仍是 HTTP 200，
-     * 封禁文案塞在 code=403 的 msg 里），补齐移动端浏览器的 Accept / Accept-Language / Referer /
-     * Sec-Fetch-* 后才会进入业务逻辑。Cookie 与 TLS 指纹实测不参与打分，无需处理。
+     * 解析接口请求：统一补齐移动端浏览器的 Accept / Accept-Language / Referer / Sec-Fetch-*，
+     * 避免部分网关对默认 OkHttp 请求头直接拦截。
      */
     private fun browserParseRequest(apiUrl: String, origin: String): Request = Request.Builder()
         .url(apiUrl).get()
@@ -526,16 +499,15 @@ object ParseVideo : ClickableFeature() {
         when (parseRoute) {
             // 用户手动指定线路：严格只走所选线路，失败直接报错，不再静默回退
             ROUTE_PRIMARY -> {
-                requirePrimaryToken()
+                requirePrimaryKey()
                 parseByPrimary(link).getOrElse { throw it }
             }
             ROUTE_BACKUP -> parseByBackup(link).getOrElse { throw it }
             ROUTE_BACKUP2 -> parseByBackup2(link).getOrElse { throw it }
-            ROUTE_BACKUP3 -> parseByBackup3(link).getOrElse { throw it }
-            // 默认：主线路优先（多清晰度无水印）；失败后依次回退备用线路1、备用线路2
+            // 默认：主线路（bug 聚合）优先；失败后依次回退备用线路1、备用线路2
             else -> {
-                if (primaryToken.isBlank()) {
-                    WeLogger.i(TAG, "primary token not configured; using backup routes")
+                if (primaryKey.isBlank()) {
+                    WeLogger.i(TAG, "primary key not configured; using backup routes")
                     return@runCatching parseByBackups(link)
                 }
                 parseByPrimary(link).getOrElse { primaryError ->
@@ -546,98 +518,54 @@ object ParseVideo : ClickableFeature() {
         }
     }
 
-    private fun requirePrimaryToken() {
-        if (primaryToken.isBlank()) error("未设置主线路 token，请在「短视频解析」设置中填写")
+    private fun requirePrimaryKey() {
+        if (primaryKey.isBlank()) error("未设置主线路 API Key，请在「短视频解析」设置中填写")
     }
 
-    /** 主线路：api.51web.eu.org。结果映射成统一的 VideoParseResult 供 UI 层无感消费。 */
+    /** 主线路：bug 聚合 svparse 网关，Key 走查询参数。 */
     private fun parseByPrimary(link: String): Result<VideoParseResult> = runCatching {
-        // pid 为线路编号（1~7，用户左下角「线路N」选择框决定），传数字而非「线路N」文本
+        requirePrimaryKey()
         val url = PARSE_API_PRIMARY +
-            "?token=" + java.net.URLEncoder.encode(primaryToken, "UTF-8") +
-            "&pid=" + parsePid +
+            "?key=" + java.net.URLEncoder.encode(primaryKey, "UTF-8") +
             "&url=" + java.net.URLEncoder.encode(link, "UTF-8")
-        val request = browserParseRequest(url, PARSE_API_PRIMARY_ORIGIN)
-        httpClient.newCall(request).execute().use { resp ->
-            if (!resp.isSuccessful) error("主线路请求失败: HTTP ${resp.code}")
-            val body = resp.body?.string() ?: error("主线路响应为空")
-            val result = json.decodeFromString<PrimaryParseResult>(body)
-            require(result.code == 200) { result.msg.ifBlank { "主线路解析失败 (code=${result.code})" } }
-            val data = result.data ?: error("主线路返回数据为空")
-            // 图集（slides）帖子：images 非空时以图片为主，video_list 里可能是幻灯片合成视频（可空）
-            val images = data.images.filter { it.startsWith("http") }
-            val videoEntries = data.video_list.filter { !it.isDisclaimer && it.url.startsWith("http") }
-            val videoUrl = videoEntries.firstOrNull()?.url
-            if (videoUrl == null && images.isEmpty()) error("主线路未返回可用视频地址")
-            WeLogger.i(TAG, "primary parse ok, levels=${data.video_list.map { it.level }}, images=${images.size}")
-            val qualities = videoEntries
-                .map { (it.level.ifBlank { "视频" }) to it.url }
-            // 视频帖接口也会把封面塞进 images：封面与图集重复时只保留图集，不再单独显示封面
-            val primaryCoverUrl = data.cover
-                .takeIf { it.startsWith("http") && images.none { img -> img == it } }
-                .orEmpty()
-            VideoParseResult(
-                code = 200,
-                msg = "success",
-                data = json.parseToJsonElement(
-                    json.encodeToString(
-                        VideoData(
-                            video_title = data.title,
-                            video_cover = data.cover,
-                            video_link = videoUrl ?: "",
-                        ),
-                    ),
-                ),
-                qualityList = qualities,
-                imageList = images,
-                coverUrl = primaryCoverUrl,
-                // 实况笔记走主线路时，video_list 里是每张静帧各自的动图（彼此独立），不是同一视频的清晰度；
-                // 不置位就会被当成档位，下载/发送只取选中的那一条，其余动图静默丢失。
-                // 普通视频帖的 images 只有封面一张，多清晰度仍按档位走，不受这里影响。
-                downloadAllVideos = images.size > 1 && videoEntries.size > 1,
-            )
-        }
+        fetchBugRoute(url, PARSE_API_PRIMARY_ORIGIN, "主线路")
     }
 
-    /** 依次尝试备用线路1、2、3；备用线路3 没配 Key 时不参与，抛出最后一个真正尝试过的线路的错误。 */
+    /** 依次尝试备用线路1、2；备用线路2 没配 Token 时不参与，抛出最后一个真正尝试过的线路的错误。 */
     private fun parseByBackups(link: String): VideoParseResult =
         parseByBackup(link).getOrElse { backupError ->
             WeLogger.w(TAG, "backup1 parse failed, falling back: ${backupError.message}")
+            if (backup2Token.isBlank()) {
+                WeLogger.w(TAG, "backup2 token is not set: ${backupError.message}")
+                throw backupError
+            }
+            WeLogger.w(TAG, "backup1 parse failed, fallback to backup2: ${backupError.message}")
             parseByBackup2(link).getOrElse { backup2Error ->
-                if (backup3Key.isBlank()) {
-                    WeLogger.w(TAG, "backup2 also failed and backup3 key is not set: ${backup2Error.message}")
-                    throw backup2Error
-                }
-                WeLogger.w(TAG, "backup2 parse failed, fallback to backup3: ${backup2Error.message}")
-                parseByBackup3(link).getOrElse { backup3Error ->
-                    WeLogger.w(TAG, "backup3 parse also failed: ${backup3Error.message}")
-                    throw backup3Error
-                }
+                WeLogger.w(TAG, "backup2 parse also failed: ${backup2Error.message}")
+                throw backup2Error
             }
         }
 
-    /** 备用线路2：bug 抖音原画，无需 Key。 */
+    /** 备用线路2：cxzja 抖音无水印解析（支持原画），Token 走 Authorization Bearer Header。 */
     private fun parseByBackup2(link: String): Result<VideoParseResult> = runCatching {
+        requireBackup2Token()
         val url = PARSE_API_BACKUP2 + "?url=" + java.net.URLEncoder.encode(link, "UTF-8")
-        fetchBugRoute(url, PARSE_API_BACKUP2_ORIGIN, "备用线路2")
+        fetchBugRoute(url, PARSE_API_BACKUP2_ORIGIN, "备用线路2", bearerToken = backup2Token)
     }
 
-    /** 备用线路3：bug 聚合 svparse 网关，Key 走查询参数。 */
-    private fun parseByBackup3(link: String): Result<VideoParseResult> = runCatching {
-        requireBackup3Key()
-        val url = PARSE_API_BACKUP3 +
-            "?key=" + java.net.URLEncoder.encode(backup3Key, "UTF-8") +
-            "&url=" + java.net.URLEncoder.encode(link, "UTF-8")
-        fetchBugRoute(url, PARSE_API_BACKUP3_ORIGIN, "备用线路3")
+    private fun requireBackup2Token() {
+        if (backup2Token.isBlank()) error("未设置备用线路2 API Token，请在「短视频解析」设置中填写")
     }
 
-    private fun requireBackup3Key() {
-        if (backup3Key.isBlank()) error("未设置备用线路3 API Key，请在「短视频解析」设置中填写")
-    }
-
-    private fun fetchBugRoute(url: String, origin: String, routeName: String): VideoParseResult {
-        val request = browserParseRequest(url, origin)
-        httpClient.newCall(request).execute().use { resp ->
+    private fun fetchBugRoute(
+        url: String,
+        origin: String,
+        routeName: String,
+        bearerToken: String = "",
+    ): VideoParseResult {
+        val requestBuilder = browserParseRequest(url, origin).newBuilder()
+        if (bearerToken.isNotBlank()) requestBuilder.header("Authorization", "Bearer $bearerToken")
+        httpClient.newCall(requestBuilder.build()).execute().use { resp ->
             if (!resp.isSuccessful) error("$routeName 请求失败: HTTP ${resp.code}")
             val body = resp.body?.string() ?: error("$routeName 响应为空")
             val result = json.decodeFromString<BugParseResult>(body)
@@ -667,11 +595,14 @@ object ParseVideo : ClickableFeature() {
                 add(bugQualityLabel(mainLabel, data.width, data.height, data.size_label) to data.url)
             }
             if (livePhotos.isEmpty()) {
-                data.video_backup.forEach { entry ->
+                data.video_backup.filter { it.url != data.url }.forEach { entry ->
                     if (entry.url.startsWith("http")) {
                         add(
                             bugQualityLabel("", entry.width, entry.height, entry.size_label)
-                                .ifBlank { entry.quality.ifBlank { entry.label }.ifBlank { mainLabel } } to entry.url,
+                                .ifBlank {
+                                    entry.quality.ifBlank { entry.label }.ifBlank { entry.resolution }
+                                        .ifBlank { mainLabel }
+                                } to entry.url,
                         )
                     }
                 }
@@ -761,7 +692,7 @@ object ParseVideo : ClickableFeature() {
             if (dataElement !is JsonObject) return@runCatching result
             val rawVideoLink = dataElement["video_link"]
             // 字符串形态：单视频，不动；图集取 image 字段兜底，兜底也没有时用 video_cover 充作图集图，
-            // 使视频帖统一呈现「图集+视频」（封面不占封面位，与主线路 images 含封面的行为对齐）
+            // 使视频帖统一呈现「图集+视频」（封面不占封面位，与 bug 系线路视频帖的行为对齐）
             if (rawVideoLink !is JsonArray) {
                 val hasVideo = (rawVideoLink as? JsonPrimitive)?.content?.startsWith("http") == true
                 val strCover = (dataElement["video_cover"] as? JsonPrimitive)?.content ?: ""
@@ -787,7 +718,7 @@ object ParseVideo : ClickableFeature() {
                     (kit9BitrateLabel(u)?.let { "备用 $it" } ?: "备用视频 ${index + 1}") to u
                 }
             } else emptyList()
-            // 图集优先取 image 条目，其次 image 字段兜底；两者皆空时用 video_cover 充作图集图（与主线路视频帖同语义）
+            // 图集优先取 image 条目，其次 image 字段兜底；两者皆空时用 video_cover 充作图集图（与 bug 系线路视频帖同语义）
             val galleryImages = imageUrls
                 .ifEmpty { kit9FallbackImages(dataElement) }
                 .ifEmpty { if (sortedVideos.isNotEmpty() && cover.startsWith("http")) listOf(cover) else emptyList() }
@@ -1021,8 +952,6 @@ fun showParseDialog(context: android.content.Context) {
             // 线路切换（右上角齿轮）：selectedRoute 驱动菜单 UI 刷新，parseRoute 持久化到偏好
             var selectedRoute by remember { mutableStateOf(parseRoute) }
             var routeMenuExpanded by remember { mutableStateOf(false) }
-            // 主线路 pid（左下角「线路N」选择框，1~7）：仅自动/主线路时展示，选择持久化
-            var selectedPid by remember { mutableIntStateOf(parsePid) }
             val scope = rememberCoroutineScope()
             val appContext = LocalContext.current.applicationContext
 
@@ -1107,12 +1036,11 @@ fun showParseDialog(context: android.content.Context) {
                                 return@fold
                             }
                             parseResult = r
-                            // 多清晰度与直出封面（仅主线路携带）
+                            // 多清晰度与直出封面（bug 系线路携带）
                             qualityList = r.qualityList
                             selectedQualityUrl = r.qualityList.firstOrNull()?.second
                                 ?: r.parsedData()?.video_link.orEmpty()
-                            // 封面直链在解析时已按「与图集重复则置空」规则归一，直接取用
-                            // （原实现把 VideoData 形态的 r.data 按 PrimaryParseData 重解码，字段名不匹配恒为空，封面从不出现在弹窗）
+                            // 封面直链在解析时已按「图集帖置空」规则归一，直接取用
                             directCoverUrl = r.coverUrl
                             if (pendingSendAfterParse) {
                                 pendingSendAfterParse = false
@@ -1308,7 +1236,6 @@ fun showParseDialog(context: android.content.Context) {
                 ROUTE_PRIMARY to R.string.parse_video_route_primary,
                 ROUTE_BACKUP to R.string.parse_video_route_backup,
                 ROUTE_BACKUP2 to R.string.parse_video_route_backup2,
-                ROUTE_BACKUP3 to R.string.parse_video_route_backup3,
             )
 
             /** 从剪贴板重读一次链接：弹窗打开时只自动读过一次，用户中途复制就得靠这里。 */
@@ -1410,7 +1337,7 @@ fun showParseDialog(context: android.content.Context) {
                                     )
                                     Spacer(Modifier.width(5.dp))
                                     Text(
-                                        text = routePillLabel(selectedRoute, selectedPid),
+                                        text = routePillLabel(selectedRoute),
                                         style = MaterialTheme.typography.labelMedium,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -1449,13 +1376,6 @@ fun showParseDialog(context: android.content.Context) {
                                             )
                                         },
                                     )
-                                    // 线路N 只属于自动/主线路：内联在选中项下面，选完不关菜单
-                                    if (selectedRoute == value && (value == ROUTE_AUTO || value == ROUTE_PRIMARY)) {
-                                        RoutePidRow(selectedPid) { n ->
-                                            selectedPid = n
-                                            parsePid = n
-                                        }
-                                    }
                                 }
                             }
                         }
@@ -1687,51 +1607,14 @@ fun showParseDialog(context: android.content.Context) {
 
     /** 线路药丸文案：只取线路名的短前缀（切掉括号里的说明），完整名在菜单里，避免药丸被省略号截成一截废话。 */
     @Composable
-    private fun routePillLabel(route: String, pid: Int): String {
+    private fun routePillLabel(route: String): String {
         val labelRes = when (route) {
             ROUTE_PRIMARY -> R.string.parse_video_route_primary
             ROUTE_BACKUP -> R.string.parse_video_route_backup
             ROUTE_BACKUP2 -> R.string.parse_video_route_backup2
-            ROUTE_BACKUP3 -> R.string.parse_video_route_backup3
             else -> R.string.parse_video_route_auto
         }
-        val base = stringResource(labelRes).substringBefore('（').substringBefore('(').trim()
-        return if (route == ROUTE_AUTO || route == ROUTE_PRIMARY) {
-            "$base · ${stringResource(R.string.parse_video_line_option, pid)}"
-        } else {
-            base
-        }
-    }
-
-    /** 线路N（主线路 pid 1~7）：跟在选中线路那一行下面，点完不关菜单。 */
-    @Composable
-    private fun RoutePidRow(selectedPid: Int, onPick: (Int) -> Unit) {
-        CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
-            Row(
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                (1..7).forEach { n ->
-                    if (n == selectedPid) {
-                        Button(
-                            onClick = { onPick(n) },
-                            modifier = Modifier.size(30.dp),
-                            contentPadding = PaddingValues(0.dp),
-                        ) {
-                            Text(n.toString(), style = MaterialTheme.typography.labelMedium)
-                        }
-                    } else {
-                        OutlinedButton(
-                            onClick = { onPick(n) },
-                            modifier = Modifier.size(30.dp),
-                            contentPadding = PaddingValues(0.dp),
-                        ) {
-                            Text(n.toString(), style = MaterialTheme.typography.labelMedium)
-                        }
-                    }
-                }
-            }
-        }
+        return stringResource(labelRes).substringBefore('（').substringBefore('(').trim()
     }
 
     /** 解析结果卡：图集与视频各自一张子卡（子卡头带数量与自己的下载动作），纯视频不渲染段头。 */
