@@ -82,7 +82,7 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex {
 
     override val technicalId = "悬浮标题栏"
     override val nameRes = R.string.feature_floating_chat_header_name
-    override val categoryIds = listOf(FeatureCategoryIds.CHAT)
+    override val categoryIds = listOf(FeatureCategoryIds.BEAUTIFY)
     override val descriptionRes = R.string.feature_floating_chat_header_description
 
     private const val TAG = "FloatingChatHeader"
