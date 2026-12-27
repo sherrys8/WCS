@@ -401,14 +401,6 @@ object ParseVideo : ClickableFeature() {
      * - 实况：`type=live`，`images` 仍是静帧字符串数组，动图在 `live_photo[{image,video}]`，`url` 同样为 null。
      */
     @Serializable
-    private data class BugParseResult(
-        val code: Int = 0,
-        val msg: String = "",
-        val message: String = "",
-        val data: BugData? = null,
-    )
-
-    @Serializable
     private data class BugData(
         val title: String = "",
         val cover: String = "",
@@ -567,11 +559,18 @@ object ParseVideo : ClickableFeature() {
         if (bearerToken.isNotBlank()) requestBuilder.header("Authorization", "Bearer $bearerToken")
         httpClient.newCall(requestBuilder.build()).execute().use { resp ->
             if (!resp.isSuccessful) error("$routeName 请求失败: HTTP ${resp.code}")
-            val body = resp.body?.string() ?: error("$routeName 响应为空")
-            val result = json.decodeFromString<BugParseResult>(body)
-            val failure = result.msg.ifBlank { result.message }
-            require(result.code == 200) { failure.ifBlank { "$routeName 解析失败 (code=${result.code})" } }
-            return toBugParseResult(result.data ?: error("$routeName 返回数据为空"), routeName)
+            val body = resp.body.string()
+            val envelope = json.parseToJsonElement(body) as? JsonObject
+                ?: error("$routeName 响应格式异常")
+            val code = (envelope["code"] as? JsonPrimitive)?.content?.toIntOrNull() ?: 0
+            val failure = listOfNotNull(
+                (envelope["msg"] as? JsonPrimitive)?.content?.takeIf { it.isNotBlank() },
+                (envelope["message"] as? JsonPrimitive)?.content?.takeIf { it.isNotBlank() },
+            ).firstOrNull().orEmpty()
+            // 失败响应的 data 可能是 [] 或字符串，先只取 code/msg，避免按 BugData 反序列化直接抛异常
+            require(code == 200) { failure.ifBlank { "$routeName 解析失败 (code=$code)" } }
+            val dataElement = envelope["data"] as? JsonObject ?: error("$routeName 返回数据为空")
+            return toBugParseResult(json.decodeFromJsonElement(BugData.serializer(), dataElement), routeName)
         }
     }
 
