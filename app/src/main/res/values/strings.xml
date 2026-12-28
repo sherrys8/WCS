@@ -2821,6 +2821,9 @@
     <string name="chat_floating_card_gap_label">Spacing below cards</string>
     <string name="chat_floating_elevation_label">Shadow strength</string>
     <string name="chat_floating_footer_title">Floating input bar</string>
+    <string name="chat_floating_footer_style_label">Input bar style</string>
+    <string name="chat_floating_footer_style_integrated">Integrated</string>
+    <string name="chat_floating_footer_style_separated">Separated</string>
     <string name="chat_floating_footer_panel_above">Show menus above the input bar</string>
     <string name="chat_floating_footer_panel_above_summary">Expand emoji and tool menus upward while keeping the input bar in place; turn this off to retain WeChat’s layout</string>
     <string name="chat_floating_bottom_gap">Bottom spacing: %1$d dp</string>

@@ -215,12 +215,12 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex {
     )
     private var headerLayoutStyleName by prefOption(
         "floating_chat_header_layout_style",
-        HeaderLayoutStyle.INTEGRATED.name,
+        HeaderLayoutStyle.SEPARATED.name,
     )
 
     private var headerLayoutStyle: HeaderLayoutStyle
         get() = runCatching { HeaderLayoutStyle.valueOf(headerLayoutStyleName) }
-            .getOrDefault(HeaderLayoutStyle.INTEGRATED)
+            .getOrDefault(HeaderLayoutStyle.SEPARATED)
         set(value) {
             headerLayoutStyleName = value.name
         }
@@ -476,8 +476,7 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex {
         private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
         }
-        private var titleRadius = 0f
-        private var buttonRadius = 0f
+        private var pillRadius = 0f
         private var surfaceColor = Color.TRANSPARENT
         private var shadowRadius = 0f
         private var shadowOffsetY = 0f
@@ -503,7 +502,7 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex {
             title: RectF,
             right: RectF,
             offset: Float,
-            titleRadius: Float,
+            cornerRadiusPx: Float,
             elevationPx: Float,
             surfaceColor: Int,
             darkMode: Boolean,
@@ -523,17 +522,19 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex {
             val rightBottom = right.bottom + offset
             val nextShadowRadius = elevationPx * 1.5f
             val nextShadowOffsetY = elevationPx * 0.5f
-            val nextShadowColor = if (darkMode) 0x99000000.toInt() else 0x52000000
-            val nextStrokeWidth = if (darkMode) density.coerceAtLeast(1f) else 0f
+            val nextShadowColor = if (darkMode) 0x66000000.toInt() else 0x3D000000
+            val nextStrokeWidth = density.coerceAtLeast(1f)
+            val nextStrokeColor = if (darkMode) 0x30FFFFFF.toInt() else 0x38FFFFFF.toInt()
             if (leftRect.left == leftLeft && leftRect.top == leftTop &&
                 leftRect.right == leftRight && leftRect.bottom == leftBottom &&
                 titleRect.left == titleLeft && titleRect.top == titleTop &&
                 titleRect.right == titleRight && titleRect.bottom == titleBottom &&
                 rightRect.left == rightLeft && rightRect.top == rightTop &&
                 rightRect.right == rightRight && rightRect.bottom == rightBottom &&
-                this.titleRadius == titleRadius && this.surfaceColor == surfaceColor &&
+                pillRadius == cornerRadiusPx && this.surfaceColor == surfaceColor &&
                 shadowRadius == nextShadowRadius && shadowOffsetY == nextShadowOffsetY &&
-                shadowColor == nextShadowColor && strokeWidth == nextStrokeWidth
+                shadowColor == nextShadowColor && strokeWidth == nextStrokeWidth &&
+                strokeColor == nextStrokeColor
             ) {
                 return
             }
@@ -543,14 +544,13 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex {
             leftRect.offset(offset, offset)
             titleRect.offset(offset, offset)
             rightRect.offset(offset, offset)
-            this.titleRadius = titleRadius
-            buttonRadius = left.height() / 2f
+            pillRadius = cornerRadiusPx
             this.surfaceColor = surfaceColor
             shadowRadius = nextShadowRadius
             shadowOffsetY = nextShadowOffsetY
             shadowColor = nextShadowColor
             strokeWidth = nextStrokeWidth
-            strokeColor = 0x24FFFFFF
+            strokeColor = nextStrokeColor
             invalidate()
         }
 
@@ -572,11 +572,17 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex {
         }
 
         private fun drawCards(canvas: Canvas, paint: Paint) {
-            if (!leftRect.isEmpty) canvas.drawRoundRect(leftRect, buttonRadius, buttonRadius, paint)
-            if (!titleRect.isEmpty) canvas.drawRoundRect(titleRect, titleRadius, titleRadius, paint)
+            if (!leftRect.isEmpty) {
+                val r = pillRadius.coerceAtMost(leftRect.height() / 2f)
+                canvas.drawRoundRect(leftRect, r, r, paint)
+            }
+            if (!titleRect.isEmpty) {
+                val r = pillRadius.coerceAtMost(titleRect.height() / 2f)
+                canvas.drawRoundRect(titleRect, r, r, paint)
+            }
             if (!rightRect.isEmpty) {
-                val radius = rightRect.height() / 2f
-                canvas.drawRoundRect(rightRect, radius, radius, paint)
+                val r = pillRadius.coerceAtMost(rightRect.height() / 2f)
+                canvas.drawRoundRect(rightRect, r, r, paint)
             }
         }
     }
@@ -1306,72 +1312,109 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex {
             state.decoration.layoutParams = params
         }
 
+        val rootWidth = state.root.width.toFloat()
         val rootHeight = state.root.height.toFloat()
-        val buttonDiameter = rootHeight
-        val backIcon = state.left.allViews.firstOrNull { it is ImageView && it.isVisible }
-        val backBounds = RectF()
-        val leftBounds = RectF()
-        boundsInHeaderRoot(state.left, state.root, leftBounds)
-        val leftCenterX = if (backIcon != null) {
-            boundsInHeaderRoot(backIcon, state.root, backBounds)
-            backBounds.left + backIcon.paddingLeft +
-                (backIcon.width - backIcon.paddingLeft - backIcon.paddingRight) / 2f
-        } else {
-            leftBounds.centerX()
-        }
-        val leftCard = RectF(
-            leftCenterX - buttonDiameter / 2f,
-            0f,
-            leftCenterX + buttonDiameter / 2f,
-            rootHeight,
-        )
+        val minPillHeight = 34f * density
+        val maxPillHeight = (rootHeight - 2f * density).coerceAtLeast(minPillHeight)
+        val pillHeight = (40f * density).coerceIn(minPillHeight, maxPillHeight)
+        val pillTop = (rootHeight - pillHeight) / 2f
+        val pillBottom = pillTop + pillHeight
+        val pillCorner = (pillHeight / 2f).coerceAtMost(cornerRadiusDp * density)
+        val edgeInsetPx = sideMarginDp * density
+        val gapPx = componentGapDp * density
+        val leftPad = 9f * density
+        val rightPad = 7f * density
+        val titlePad = 12f * density
 
-        val rightCard = RectF()
+        // 三枚等高胶囊: 左(返回/未读)、中(会话名)、右(菜单按钮), 各自贴合实际可见内容。
+        val leftContent = measureVisibleContentBounds(state.left, state.root)
+            ?: boundsInHeaderRoot(state.left, state.root)
+        val leftWidth = maxOf(pillHeight, leftContent.width() + leftPad * 2f)
+        val leftStart = (leftContent.centerX() - leftWidth / 2f)
+            .coerceAtLeast(edgeInsetPx)
+        val leftEnd = (leftStart + leftWidth).coerceAtMost(rootWidth - edgeInsetPx)
+        val leftCard = if (leftEnd > leftStart) RectF(leftStart, pillTop, leftEnd, pillBottom) else RectF()
+
+        val rightContent = RectF()
         state.menuHost?.let { menuHost ->
             for (index in 0 until menuHost.childCount) {
                 val child = menuHost.getChildAt(index)
                 if (!isVisibleMenuAction(child)) continue
-                val bounds = RectF()
-                boundsInHeaderRoot(child, state.root, bounds)
-                val actionCard = RectF(
-                    bounds.centerX() - buttonDiameter / 2f,
-                    0f,
-                    bounds.centerX() + buttonDiameter / 2f,
-                    rootHeight,
-                )
-                if (rightCard.isEmpty) rightCard.set(actionCard) else rightCard.union(actionCard)
+                val bounds = measureVisibleContentBounds(child, state.root)
+                    ?: boundsInHeaderRoot(child, state.root)
+                if (rightContent.isEmpty) rightContent.set(bounds) else rightContent.union(bounds)
+            }
+        }
+        val rightCard = if (rightContent.isEmpty) {
+            RectF()
+        } else {
+            val rightWidth = maxOf(pillHeight, rightContent.width() + rightPad * 2f)
+            val rightEnd = (rightContent.centerX() + rightWidth / 2f)
+                .coerceAtMost(rootWidth - edgeInsetPx)
+            val rightStart = (rightEnd - rightWidth).coerceAtLeast(
+                if (!leftCard.isEmpty) leftCard.right + gapPx else edgeInsetPx
+            )
+            if (rightEnd > rightStart + 24f * density) {
+                RectF(rightStart, pillTop, rightEnd, pillBottom)
+            } else {
+                RectF()
             }
         }
 
-        val gapPx = componentGapDp * density
-        val leftReserve = leftCard.right + gapPx
-        val rightReserve = if (rightCard.isEmpty) {
-            leftReserve
+        val minLeft = if (!leftCard.isEmpty) leftCard.right + gapPx else edgeInsetPx
+        val maxRight = if (!rightCard.isEmpty) rightCard.left - gapPx else rootWidth - edgeInsetPx
+        val titleContent = measureVisibleContentBounds(state.title, state.root)
+            ?: boundsInHeaderRoot(state.title, state.root)
+        val titleStart = (titleContent.left - titlePad).coerceAtLeast(minLeft)
+        val titleEnd = (titleContent.right + titlePad).coerceAtMost(maxRight)
+        val titleCard = if (titleEnd - titleStart >= 48f * density) {
+            RectF(titleStart, pillTop, titleEnd, pillBottom)
         } else {
-            state.root.width - rightCard.left + gapPx
+            RectF()
         }
-        // 多 action 半屏右区比左侧宽；名称卡仍须以屏幕为中心，因此配置值是两侧
-        // 可见间距的下限，较宽一侧严格命中，另一侧可能留出更多空间。
-        val sideReserve = maxOf(leftReserve, rightReserve)
-        val titleCard = RectF(
-            sideReserve,
-            0f,
-            state.root.width - sideReserve,
-            rootHeight,
-        )
-        if (titleCard.right <= titleCard.left) titleCard.setEmpty()
 
         state.decoration.update(
             left = leftCard,
             title = titleCard,
             right = rightCard,
             offset = shadowPadding.toFloat(),
-            titleRadius = cornerRadiusDp * density,
+            cornerRadiusPx = pillCorner,
             elevationPx = elevationPx,
             surfaceColor = state.surfaceColor,
             darkMode = state.root.context.isDarkMode,
             density = density,
         )
+    }
+
+    private fun boundsInHeaderRoot(view: View, root: View): RectF {
+        val out = RectF()
+        boundsInHeaderRoot(view, root, out)
+        return out
+    }
+
+    /** 取容器内真正可见的叶子内容边界, 避免空 Action 槽位或撑满父容器影响胶囊宽度。 */
+    private fun measureVisibleContentBounds(view: View, root: View): RectF? {
+        if (!view.isVisible || view.width <= 0 || view.height <= 0) return null
+        val result = RectF()
+        var found = false
+        fun visit(current: View) {
+            if (!current.isVisible || current.width <= 0 || current.height <= 0) return
+            val children = (current as? ViewGroup)?.let { group ->
+                (0 until group.childCount).map(group::getChildAt)
+            }.orEmpty()
+            val visibleChildren = children.filter { it.isVisible && it.width > 0 && it.height > 0 }
+            if (visibleChildren.isEmpty()) {
+                val bounds = boundsInHeaderRoot(current, root)
+                if (bounds.width() > 0f && bounds.height() > 0f) {
+                    if (found) result.union(bounds) else result.set(bounds)
+                    found = true
+                }
+            } else {
+                visibleChildren.forEach(::visit)
+            }
+        }
+        visit(view)
+        return result.takeIf { found && !it.isEmpty }
     }
 
     private fun syncSeparatedHeaderObservers(state: SeparatedHeaderState) {
@@ -1448,7 +1491,8 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex {
         header.draw(canvas)
         val sampled = bitmap.getPixel(0, 0)
         bitmap.recycle()
-        return if (Color.alpha(sampled) >= 0x80) sampled else fallback
+        val opaque = if (Color.alpha(sampled) >= 0x80) sampled else fallback
+        return (opaque and 0x00FFFFFF) or 0xE0000000.toInt()
     }
 
     private fun removeSeparatedHeader(layout: View) {

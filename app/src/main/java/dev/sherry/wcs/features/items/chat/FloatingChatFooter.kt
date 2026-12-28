@@ -7,6 +7,8 @@ import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.Paint
 import android.graphics.Rect
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Drawable
 import android.os.Build
 import android.view.Gravity
 import android.view.View
@@ -19,6 +21,9 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.RelativeLayout
 import android.widget.TextView
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.Text
@@ -27,6 +32,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
@@ -50,6 +56,8 @@ import dev.sherry.wcs.preferences.WePrefs.Companion.prefOption
 import dev.sherry.wcs.ui.content.AlertDialogContent
 import dev.sherry.wcs.ui.content.TextButton
 import dev.sherry.wcs.ui.content.m3.BaseItemContainer
+import dev.sherry.wcs.ui.content.m3.DropDownMenuWidget
+import dev.sherry.wcs.ui.content.m3.DropdownOption
 import dev.sherry.wcs.ui.content.m3.IntNumberPickerWidget
 import dev.sherry.wcs.ui.content.m3.SegmentedColumn
 import dev.sherry.wcs.ui.content.m3.SwitchWidget
@@ -58,7 +66,8 @@ import dev.sherry.wcs.ui.utils.findViewWhich
 import dev.sherry.wcs.ui.utils.showComposeDialog
 import dev.sherry.wcs.utils.WeLogger
 import dev.sherry.wcs.utils.android.constructor
-import java.lang.reflect.Modifier
+import dev.sherry.wcs.utils.android.isDarkMode
+import java.lang.reflect.Modifier as ReflectModifier
 import java.util.WeakHashMap
 
 object FloatingChatFooter : ClickableFeature(), IResolveDex {
@@ -160,10 +169,34 @@ object FloatingChatFooter : ClickableFeature(), IResolveDex {
      */
     private var movePanelAbove by prefOption("floating_chat_footer_panel_above", true)
 
+    private var footerLayoutStyleName by prefOption(
+        "floating_chat_footer_layout_style",
+        FooterLayoutStyle.SEPARATED.name,
+    )
+
+    private var footerLayoutStyle: FooterLayoutStyle
+        get() = runCatching { FooterLayoutStyle.valueOf(footerLayoutStyleName) }
+            .getOrDefault(FooterLayoutStyle.SEPARATED)
+        set(value) {
+            footerLayoutStyleName = value.name
+        }
+
+    private enum class FooterLayoutStyle {
+        INTEGRATED,
+        SEPARATED,
+    }
+
     private var cornerRadiusDp by prefOption("floating_chat_footer_corner_radius", DEFAULT_CORNER_RADIUS)
     private var sideMarginDp by prefOption("floating_chat_footer_side_margin", DEFAULT_SIDE_MARGIN)
     private var bottomGapDp by prefOption("floating_chat_footer_bottom_gap", DEFAULT_BOTTOM_GAP)
     private var elevationDp by prefOption("floating_chat_footer_elevation", DEFAULT_ELEVATION)
+
+    /** 分体胶囊模式下被透明化的原生背景, 切回一体式或关闭特性时还原。 */
+    private val originalCapsuleBackgrounds = WeakHashMap<View, Drawable?>()
+    private val originalFooterClipChildren = WeakHashMap<ViewGroup, Boolean>()
+    private val footerDecorations = WeakHashMap<View, FooterCapsuleDecorationView>()
+    private val footerCapsuleRefs = WeakHashMap<View, FooterCapsuleRefs>()
+    private val activeFooters = WeakHashMap<ChatFooter, Boolean>()
 
     /**
      * Locates ChatFooter.refreshBottomHeight() by the unique log string WeChat emits at the
@@ -260,8 +293,9 @@ object FloatingChatFooter : ClickableFeature(), IResolveDex {
         // ChatFooter 早已构造完毕, 构造函数 hook 会整个错过。
         reflekt.firstMethod { name = "onAttachedToWindow" }.hookAfter {
             val footer = thisObject as ChatFooter
+            activeFooters[footer] = true
             applyNavigationBarEdgeToEdge(footer)
-            applyDrawingStyle(footer)
+            applyFooterStyle(footer)
             applySideMargins(footer)
             if (movePanelAbove) {
                 reparentBottomPanel(footer)
@@ -269,6 +303,7 @@ object FloatingChatFooter : ClickableFeature(), IResolveDex {
             } else {
                 applyBottomGap(footer)
             }
+            refreshFooterCapsules(footer)
             trackNavBarInset(footer)
         }
 
@@ -573,6 +608,121 @@ object FloatingChatFooter : ClickableFeature(), IResolveDex {
             return null
         }
 
+    /** 按当前样式选择整体卡片或分体胶囊; 切换时还原另一种样式留下的绘制属性。 */
+    private fun applyFooterStyle(footer: ChatFooter) {
+        if (footerLayoutStyle == FooterLayoutStyle.SEPARATED) {
+            restoreFooterCapsuleBackgrounds()
+            applySeparatedFooterStyle(footer)
+        } else {
+            footerDecorations.remove(footer)?.let { decoration ->
+                (decoration.parent as? ViewGroup)?.removeView(decoration)
+            }
+            footerCapsuleRefs.remove(footer)
+            restoreFooterCapsuleBackgrounds()
+            applyDrawingStyle(footer)
+        }
+    }
+
+    /**
+     * 分体样式: 把微信输入行自己的底色透明化, 由覆盖层按输入按钮的真实 bounds
+     * 分别画出语音圆钮、输入框、表情/+ 与发送键等独立胶囊。
+     */
+    private fun applySeparatedFooterStyle(footer: ChatFooter) {
+        val refs = FooterCapsuleResolver.resolve(footer).also { footerCapsuleRefs[footer] = it }
+        val targets = listOfNotNull(
+            footer,
+            refs.rootContainer,
+            refs.mainFooterContainer,
+            refs.inputRowBar?.parent as? View,
+            refs.inputRowBar,
+            refs.inputEditPill,
+            refs.voiceRecordButton,
+            refs.sendButton,
+        ).distinct()
+        targets.forEach { view ->
+            if (!originalCapsuleBackgrounds.containsKey(view)) {
+                originalCapsuleBackgrounds[view] = view.background
+            }
+            val background = view.background
+            if (background !is ColorDrawable || background.color != Color.TRANSPARENT) {
+                view.background = ColorDrawable(Color.TRANSPARENT)
+            }
+        }
+        footer.outlineProvider = null
+        footer.clipToOutline = false
+        footer.elevation = 0f
+        val footerGroup = footer as ViewGroup
+        if (!originalFooterClipChildren.containsKey(footerGroup)) {
+            originalFooterClipChildren[footerGroup] = footerGroup.clipChildren
+        }
+        footer.clipChildren = false
+
+        val decoration = footerDecorations.getOrPut(footer) {
+            FooterCapsuleDecorationView(footer.context).also { view ->
+                footer.addView(
+                    view,
+                    0,
+                    RelativeLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                    ),
+                )
+            }
+        }
+        refreshFooterCapsules(footer, decoration, refs)
+    }
+
+    private fun restoreFooterCapsuleBackgrounds() {
+        originalCapsuleBackgrounds.entries.toList().forEach { (view, original) ->
+            val current = view.background
+            if (current is ColorDrawable && current.color == Color.TRANSPARENT) {
+                view.background = original
+            }
+        }
+        originalCapsuleBackgrounds.clear()
+        originalFooterClipChildren.entries.toList().forEach { (view, original) ->
+            view.clipChildren = original
+        }
+        originalFooterClipChildren.clear()
+    }
+
+    private fun refreshFooterCapsules(footer: ChatFooter) {
+        if (footerLayoutStyle != FooterLayoutStyle.SEPARATED) return
+        val decoration = footerDecorations[footer] ?: return
+        val refs = footerCapsuleRefs[footer]
+            ?: FooterCapsuleResolver.resolve(footer).also { footerCapsuleRefs[footer] = it }
+        refreshFooterCapsules(footer, decoration, refs)
+    }
+
+    private fun refreshFooterCapsules(
+        footer: ChatFooter,
+        decoration: FooterCapsuleDecorationView,
+        refs: FooterCapsuleRefs,
+    ) {
+        val density = footer.resources.displayMetrics.density
+        val elevationPx = elevationDp * density
+        val shadowPadding = decoration.shadowPadding(elevationPx)
+        val params = decoration.layoutParams as? ViewGroup.MarginLayoutParams ?: return
+        val targetWidth = footer.width + shadowPadding * 2
+        val targetHeight = footer.height + shadowPadding * 2
+        if (params.width != targetWidth || params.height != targetHeight ||
+            params.leftMargin != -shadowPadding || params.topMargin != -shadowPadding
+        ) {
+            params.width = targetWidth
+            params.height = targetHeight
+            params.leftMargin = -shadowPadding
+            params.topMargin = -shadowPadding
+            decoration.layoutParams = params
+        }
+        decoration.update(
+            next = FooterCapsuleLayout.compute(refs, cornerRadiusDp, movePanelAbove, density),
+            offset = shadowPadding.toFloat(),
+            elevationPx = elevationPx,
+            density = density,
+            darkMode = footer.context.isDarkMode,
+        )
+    }
+
     /** 设置 outline / 圆角裁剪 / 阴影 / 暗色浮层 —— 全是不依赖 LayoutParams 的绘制属性, 可重复调用。 */
     private fun applyDrawingStyle(footer: ChatFooter) {
         val density = footer.resources.displayMetrics.density
@@ -637,6 +787,7 @@ object FloatingChatFooter : ClickableFeature(), IResolveDex {
             } else {
                 applyBottomGap(footer)
             }
+            refreshFooterCapsules(footer)
             true
         }
         // 会话页会复用同一个 footer 实例: 重挂前先摘旧监听, 防止旧 observer 已失效或重复触发
@@ -793,7 +944,7 @@ object FloatingChatFooter : ClickableFeature(), IResolveDex {
     /** 8.0.72+ ChattingUILayout 底部自绘色块。 */
     private fun suppressNavBarStrip(layout: View) {
         val paintField = layout.javaClass.declaredFields.firstOrNull {
-            !Modifier.isStatic(it.modifiers) && it.type == Paint::class.java
+            !ReflectModifier.isStatic(it.modifiers) && it.type == Paint::class.java
         } ?: return
         runCatching {
             paintField.isAccessible = true
@@ -1018,10 +1169,18 @@ object FloatingChatFooter : ClickableFeature(), IResolveDex {
         navBarLayoutsApplied.clear()
         navBarWrappersNeutralized.clear()
         edgeToEdgeApplied.clear()
+        footerDecorations.values.toList().forEach { decoration ->
+            (decoration.parent as? ViewGroup)?.removeView(decoration)
+        }
+        footerDecorations.clear()
+        footerCapsuleRefs.clear()
+        activeFooters.clear()
+        restoreFooterCapsuleBackgrounds()
     }
 
     override fun onClick(context: ComponentActivity) {
         showComposeDialog(context) {
+            var footerStyle by remember { mutableStateOf(footerLayoutStyle) }
             var corner by remember { mutableIntStateOf(cornerRadiusDp) }
             var side by remember { mutableIntStateOf(sideMarginDp) }
             var gap by remember { mutableIntStateOf(bottomGapDp) }
@@ -1031,7 +1190,34 @@ object FloatingChatFooter : ClickableFeature(), IResolveDex {
             AlertDialogContent(
                 title = { Text(stringResource(R.string.chat_floating_footer_title)) },
                 text = {
+                    Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                     SegmentedColumn(contentPadding = PaddingValues(0.dp)) {
+                        item(key = "layout_style") {
+                            DropDownMenuWidget(
+                                iconPlaceholder = false,
+                                title = stringResource(R.string.chat_floating_footer_style_label),
+                                description = null,
+                                value = footerStyle,
+                                options = listOf(
+                                    DropdownOption(
+                                        FooterLayoutStyle.INTEGRATED,
+                                        stringResource(R.string.chat_floating_footer_style_integrated),
+                                    ),
+                                    DropdownOption(
+                                        FooterLayoutStyle.SEPARATED,
+                                        stringResource(R.string.chat_floating_footer_style_separated),
+                                    ),
+                                ),
+                                onValueChange = {
+                                    footerStyle = it
+                                    footerLayoutStyle = it
+                                    activeFooters.keys.toList().forEach { footer ->
+                                        applyFooterStyle(footer)
+                                        refreshFooterCapsules(footer)
+                                    }
+                                },
+                            )
+                        }
                         item {
                             SwitchWidget(
                                 iconPlaceholder = false,
@@ -1056,6 +1242,7 @@ object FloatingChatFooter : ClickableFeature(), IResolveDex {
                                     onValueChange = {
                                         corner = it
                                         cornerRadiusDp = it
+                                        activeFooters.keys.toList().forEach(::refreshFooterCapsules)
                                     },
                                 )
                             }
@@ -1104,10 +1291,12 @@ object FloatingChatFooter : ClickableFeature(), IResolveDex {
                                     onValueChange = {
                                         elev = it
                                         elevationDp = it
+                                        activeFooters.keys.toList().forEach(::refreshFooterCapsules)
                                     },
                                 )
                             }
                         }
+                    }
                     }
                 },
                 dismissButton = { TextButton(onDismiss) { Text(stringResource(R.string.dialog_close)) } },

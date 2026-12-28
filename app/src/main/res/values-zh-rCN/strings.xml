@@ -2780,6 +2780,9 @@
     <string name="chat_floating_card_gap_label">下方卡片间距</string>
     <string name="chat_floating_elevation_label">阴影强度</string>
     <string name="chat_floating_footer_title">悬浮输入框</string>
+    <string name="chat_floating_footer_style_label">输入框样式</string>
+    <string name="chat_floating_footer_style_integrated">一体式</string>
+    <string name="chat_floating_footer_style_separated">分体式</string>
     <string name="chat_floating_footer_panel_above">菜单显示在输入框上方</string>
     <string name="chat_floating_footer_panel_above_summary">表情与工具菜单从输入框上沿向上展开，输入框位置不动；关闭则维持微信原样</string>
     <string name="chat_floating_bottom_gap">底部间距：%1$d dp</string>
