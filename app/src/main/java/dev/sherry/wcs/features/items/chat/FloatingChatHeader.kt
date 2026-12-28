@@ -1395,14 +1395,39 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex {
         }
         rightCards.sortBy { it.left }
 
-        val minLeft = (if (!leftCard.isEmpty) leftCard.right else edgeInsetPx) + gapPx
+        var minLeft = (if (!leftCard.isEmpty) leftCard.right else edgeInsetPx) + gapPx
         val rightCardLeft = rightCards.minOfOrNull { it.left } ?: (rootWidth - edgeInsetPx)
-        // 只调整中间胶囊的几何边界来包容标题附属图标 (彩色徽章 / 静音铃铛),
-        // 不平移任何原生控件, 避免把群名或右菜单图标推出可见区域。
-        val minTitleGap = 6f * density
-        val titleContent = measureTitleCorridorBounds(state, minLeft - titlePad, rightCardLeft)
+        // 只按完整落在走廊内的叶子计算中间胶囊宽度, 包容群名与附属图标 (彩色徽章 / 静音铃铛)。
+        var titlePad = 12f * density
+        var minTitleGap = 6f * density
+        var titleContent = measureTitleCorridorBounds(state, minLeft - titlePad, rightCardLeft)
             ?: measureVisibleContentBounds(state.title, state.root)
             ?: boundsInHeaderRoot(state.title, state.root)
+        // 超长群名会在默认间距下顶到左胶囊并溢出中间胶囊左缘:
+        // 收紧走廊间距与内边距, 并在剩余空间内把标题叶子向右轻推, 保证文字和图标都完整入囊。
+        if (titleContent.left < minLeft + titlePad - 0.5f ||
+            titleContent.right > rightCardLeft - minTitleGap - titlePad + 0.5f
+        ) {
+            val compactGap = 8f * density
+            val compactPad = 8f * density
+            val compactMinTitleGap = 4f * density
+            minLeft = (if (!leftCard.isEmpty) leftCard.right else edgeInsetPx) + compactGap
+            titlePad = compactPad
+            minTitleGap = compactMinTitleGap
+            val compactContent = measureTitleCorridorBounds(state, minLeft - compactPad, rightCardLeft)
+                ?: titleContent
+            val shiftRight = minOf(
+                minLeft + compactPad - compactContent.left,
+                rightCardLeft - compactMinTitleGap - compactPad - compactContent.right,
+            ).coerceAtLeast(0f)
+            if (shiftRight > 0.5f) {
+                collectTitleCorridorLeaves(state, minLeft - compactPad, rightCardLeft)
+                    .forEach { (view, _) -> shiftHeaderView(view, shiftRight, state) }
+                titleContent = RectF(compactContent).apply { offset(shiftRight, 0f) }
+            } else {
+                titleContent = compactContent
+            }
+        }
         val titleStart = (titleContent.left - titlePad).coerceAtLeast(minLeft)
         val titleMaxRight = rightCardLeft - minTitleGap
         val titleEnd = (titleContent.right + titlePad).coerceAtMost(titleMaxRight)
