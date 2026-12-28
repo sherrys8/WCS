@@ -1397,17 +1397,22 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex {
         }
         rightCards.sortBy { it.left }
 
-        val minLeft = (if (!leftCard.isEmpty) leftCard.right else edgeInsetPx) + gapPx
+        // 对齐 Hchat (screen5_top.jpg): 中间胶囊左缘贴近左胶囊, 右缘与右胶囊之间
+        // 固定留出一段可见间距, 避免两段玻璃贴死。
+        val leftGap = 2f * density
+        val minTitleGap = 10f * density
+        val minLeft = (if (!leftCard.isEmpty) leftCard.right else edgeInsetPx) + leftGap
         val rightCardLeft = rightCards.minOfOrNull { it.left } ?: (rootWidth - edgeInsetPx)
+        val titleCorridorRight = rightCardLeft - minTitleGap
         // 对齐 Hchat: 标题容器铺满走廊并水平居中, 长群名省略后两侧留白均匀,
         // 群徽章与静音铃铛作为原生标题子树自然居中, 不再单独平移叶子。
         val titlePad = 12f * density
-        alignTitleContainer(state, minLeft, rightCardLeft, titlePad, density)
+        alignTitleContainer(state, minLeft, titleCorridorRight, titlePad, density)
         val titleContent = measureVisibleContentBounds(state.title, state.root)
-            ?: measureTitleCorridorBounds(state, minLeft - titlePad, rightCardLeft)
+            ?: measureTitleCorridorBounds(state, minLeft - titlePad, titleCorridorRight)
             ?: boundsInHeaderRoot(state.title, state.root)
         val titleStart = (titleContent.left - titlePad).coerceAtLeast(minLeft)
-        val titleEnd = (titleContent.right + titlePad).coerceAtMost(rightCardLeft)
+        val titleEnd = (titleContent.right + titlePad).coerceAtMost(titleCorridorRight)
         val titleCard = if (titleEnd - titleStart >= 48f * density) {
             RectF(titleStart, pillTop, titleEnd, pillBottom)
         } else {
