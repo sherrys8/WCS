@@ -1319,7 +1319,6 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex {
         val edgeInsetPx = sideMarginDp * density
         // 三段之间至少留 14dp, 长标题时也不会贴死成一条
         val gapPx = maxOf(componentGapDp.toFloat(), 14f) * density
-        val titlePad = 12f * density
         val buttonDiameter = pillHeight
 
         fun circleCenteredAt(centerX: Float, diameter: Float): RectF {
