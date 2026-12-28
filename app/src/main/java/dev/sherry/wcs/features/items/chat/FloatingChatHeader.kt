@@ -1410,8 +1410,8 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex {
         if (titleContent.left < minLeft + titlePad - 0.5f ||
             titleContent.right > rightCardLeft - minTitleGap - titlePad + 0.5f
         ) {
-            val compactGap = 8f * density
-            val compactPad = 8f * density
+            val compactGap = 2f * density
+            val compactPad = 14f * density
             val compactMinTitleGap = 4f * density
             minLeft = (if (!leftCard.isEmpty) leftCard.right else edgeInsetPx) + compactGap
             titlePad = compactPad
@@ -1493,7 +1493,7 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex {
         val band = boundsInHeaderRoot(state.title, state.root)
         val verticalSlop = 10f * density
         val iconMaxSize = 34f * density
-        val targetGap = 6f * density
+        val targetGap = 0f * density
         val menuHost = state.menuHost
         fun isUnder(view: View, ancestor: View?): Boolean {
             if (ancestor == null) return false
