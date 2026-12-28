@@ -402,23 +402,28 @@ internal class FooterCapsuleDecorationView(context: Context) : View(context) {
         (elevationPx * 1.5f + elevationPx * 0.5f + 2f).roundToInt().coerceAtLeast(1)
 
     /**
-     * 用 MATCH_PARENT 让父容器按 footer 尺寸布局本覆盖层; footerHeightExcludingPanel 已排除
-     * 它, 因此不会撑大悬浮高度。这里不能再报 0×0, 否则父容器每次 layout 都会把它压回 0,
-     * 三段胶囊永远画不出来。
+     * 测量阶段必须报 0 尺寸：这张覆盖层只是画在输入控件下方，不能撑大 ChatFooter。
+     * 否则微信自己的高度计算会把它计入悬浮高度，形成每帧放大的正反馈（输入框持续上移 /
+     * 聊天内容被顶出屏幕）。
      */
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        setMeasuredDimension(
-            getDefaultSize(0, widthMeasureSpec),
-            getDefaultSize(0, heightMeasureSpec),
-        )
+        setMeasuredDimension(0, 0)
     }
 
-    /** 覆盖层与 footer 同坐标系; 阴影超出部分由 footer.clipChildren = false 放行。 */
-    fun layoutFor(footer: View) {
-        val right = footer.width
-        val bottom = footer.height
-        if (this.left != 0 || this.top != 0 || this.right != right || this.bottom != bottom) {
-            layout(0, 0, right, bottom)
+    /** 父容器按 0 测量值回传 (0,0,0,0) 时忽略, 保住 layoutFor 手动展开的尺寸。 */
+    override fun layout(l: Int, t: Int, r: Int, b: Int) {
+        if (r - l <= 0 && b - t <= 0 && width > 0 && height > 0) return
+        super.layout(l, t, r, b)
+    }
+
+    /** 布局完成后由宿主手动扩到 footer 全尺寸 + 阴影留白，不参与父容器的测量与排版。 */
+    fun layoutFor(footer: View, shadowPadding: Int) {
+        val left = -shadowPadding
+        val top = -shadowPadding
+        val right = footer.width + shadowPadding
+        val bottom = footer.height + shadowPadding
+        if (this.left != left || this.top != top || this.right != right || this.bottom != bottom) {
+            layout(left, top, right, bottom)
         }
     }
 

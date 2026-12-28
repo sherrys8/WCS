@@ -665,15 +665,10 @@ object FloatingChatFooter : ClickableFeature(), IResolveDex {
 
         val decoration = footerDecorations.getOrPut(footer) {
             FooterCapsuleDecorationView(footer.context).also { view ->
-                // MATCH_PARENT 让父容器给全尺寸; footerHeightExcludingPanel 已排除它,
-                // 不会形成高度正反馈。0×0 的 LayoutParams 会被父容器打回 0 而画不出胶囊。
                 footer.addView(
                     view,
                     0,
-                    RelativeLayout.LayoutParams(
-                        RelativeLayout.LayoutParams.MATCH_PARENT,
-                        RelativeLayout.LayoutParams.MATCH_PARENT,
-                    ),
+                    RelativeLayout.LayoutParams(0, 0),
                 )
             }
         }
@@ -929,10 +924,11 @@ object FloatingChatFooter : ClickableFeature(), IResolveDex {
         val density = footer.resources.displayMetrics.density
         applySeparatedFooterVisualMutations(footer, refs)
         val elevationPx = elevationDp * density
-        decoration.layoutFor(footer)
+        val shadowPadding = decoration.shadowPadding(elevationPx)
+        decoration.layoutFor(footer, shadowPadding)
         decoration.update(
             next = FooterCapsuleLayout.compute(refs, cornerRadiusDp, movePanelAbove, density),
-            offset = 0f,
+            offset = shadowPadding.toFloat(),
             elevationPx = elevationPx,
             density = density,
             darkMode = footer.context.isDarkMode,
