@@ -295,10 +295,12 @@ object FloatingChatFooter : ClickableFeature(), IResolveDex {
             val footer = thisObject as ChatFooter
             activeFooters[footer] = true
             applyNavigationBarEdgeToEdge(footer)
+            if (movePanelAbove) {
+                reparentBottomPanel(footer)
+            }
             applyFooterStyle(footer)
             applySideMargins(footer)
             if (movePanelAbove) {
-                reparentBottomPanel(footer)
                 applyBottomMargin(footer)
             } else {
                 applyBottomGap(footer)
@@ -690,6 +692,7 @@ object FloatingChatFooter : ClickableFeature(), IResolveDex {
         if (footerLayoutStyle != FooterLayoutStyle.SEPARATED) return
         val decoration = footerDecorations[footer] ?: return
         val refs = footerCapsuleRefs[footer]
+            ?.takeIf { it.inputRowBar?.isAttachedToWindow == true }
             ?: FooterCapsuleResolver.resolve(footer).also { footerCapsuleRefs[footer] = it }
         refreshFooterCapsules(footer, decoration, refs)
     }
