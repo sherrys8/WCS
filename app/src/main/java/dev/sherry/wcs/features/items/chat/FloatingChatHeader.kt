@@ -1320,8 +1320,8 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex {
         val pillBottom = pillTop + pillHeight
         val pillCorner = (pillHeight / 2f).coerceAtMost(cornerRadiusDp * density)
         val edgeInsetPx = sideMarginDp * density
-        // 三段之间至少留 14dp, 长标题时也不会贴死成一条
-        val gapPx = maxOf(componentGapDp.toFloat(), 14f) * density
+        // 三段之间留 10dp 间距, 左右对称, 中间胶囊居中
+        val gapPx = maxOf(componentGapDp.toFloat(), 10f) * density
         val buttonDiameter = pillHeight
 
         fun circleCenteredAt(centerX: Float, diameter: Float): RectF {
@@ -1397,24 +1397,25 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex {
         }
         rightCards.sortBy { it.left }
 
-        // 对齐 Hchat (screen5_top.jpg): 中间胶囊左缘贴近左胶囊, 右缘与右胶囊之间
-        // 固定留出一段可见间距, 避免两段玻璃贴死。
-        val leftGap = 2f * density
-        val minTitleGap = 10f * density
-        val minLeft = (if (!leftCard.isEmpty) leftCard.right else edgeInsetPx) + leftGap
-        val rightCardLeft = rightCards.minOfOrNull { it.left } ?: (rootWidth - edgeInsetPx)
-        val titleCorridorRight = rightCardLeft - minTitleGap
-        // 对齐 Hchat: 标题容器铺满走廊并水平居中, 长群名省略后两侧留白均匀,
+        // 居中对称: 左右胶囊贴边对称, 中间胶囊也严格居中于屏幕中心,
+        // 左右留白相等; 走廊取两侧可用区关于中心的对称交集, 标题绝不越出胶囊。
+        val corridorLeft = (if (!leftCard.isEmpty) leftCard.right else edgeInsetPx) + gapPx
+        val corridorRight = (rightCards.minOfOrNull { it.left } ?: (rootWidth - edgeInsetPx)) - gapPx
+        val headerCenterX = rootWidth / 2f
+        val corridorHalf = minOf(headerCenterX - corridorLeft, corridorRight - headerCenterX)
+            .coerceAtLeast(0f)
+        val titleCorridorLeft = headerCenterX - corridorHalf
+        val titleCorridorRight = headerCenterX + corridorHalf
+        // 对齐 Hchat: 标题容器铺满对称走廊并水平居中, 长群名省略后两侧留白均匀,
         // 群徽章与静音铃铛作为原生标题子树自然居中, 不再单独平移叶子。
         val titlePad = 12f * density
-        alignTitleContainer(state, minLeft, titleCorridorRight, titlePad, density)
+        alignTitleContainer(state, titleCorridorLeft, titleCorridorRight, titlePad, density)
         val titleContent = measureVisibleContentBounds(state.title, state.root)
-            ?: measureTitleCorridorBounds(state, minLeft - titlePad, titleCorridorRight)
+            ?: measureTitleCorridorBounds(state, titleCorridorLeft - titlePad, titleCorridorRight + titlePad)
             ?: boundsInHeaderRoot(state.title, state.root)
-        val titleStart = (titleContent.left - titlePad).coerceAtLeast(minLeft)
-        val titleEnd = (titleContent.right + titlePad).coerceAtMost(titleCorridorRight)
-        val titleCard = if (titleEnd - titleStart >= 48f * density) {
-            RectF(titleStart, pillTop, titleEnd, pillBottom)
+        val titleHalf = (titleContent.width() / 2f + titlePad).coerceAtMost(corridorHalf)
+        val titleCard = if (titleHalf * 2f >= 48f * density) {
+            RectF(headerCenterX - titleHalf, pillTop, headerCenterX + titleHalf, pillBottom)
         } else {
             RectF()
         }
