@@ -1396,6 +1396,9 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex {
 
         var minLeft = (if (!leftCard.isEmpty) leftCard.right else edgeInsetPx) + gapPx
         val rightCardLeft = rightCards.minOfOrNull { it.left } ?: (rootWidth - edgeInsetPx)
+        // 原生标题栏把免打扰铃铛固定在标题区最右端, 群名省略后与彩色徽章之间会出现大段空白;
+        // 先把末尾附属图标向左收拢贴紧徽章, 保证有 / 无未读时蓝色图标与铃铛都紧凑入囊。
+        compactTitleTrailingIcons(state, minLeft, rightCardLeft, density)
         // 只按完整落在走廊内的叶子计算中间胶囊宽度, 包容群名与附属图标 (彩色徽章 / 静音铃铛)。
         var titlePad = 12f * density
         var minTitleGap = 6f * density
@@ -1480,6 +1483,55 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex {
         return result.takeIf { found && !it.isEmpty }
     }
 
+    /** 收拢标题走廊末尾的附属小图标 (彩色徽章 / 静音铃铛), 消除群名省略后的大片空白。 */
+    private fun compactTitleTrailingIcons(
+        state: SeparatedHeaderState,
+        minLeft: Float,
+        maxRight: Float,
+        density: Float,
+    ) {
+        val band = boundsInHeaderRoot(state.title, state.root)
+        val verticalSlop = 10f * density
+        val iconMaxSize = 34f * density
+        val targetGap = 6f * density
+        val menuHost = state.menuHost
+        fun isUnder(view: View, ancestor: View?): Boolean {
+            if (ancestor == null) return false
+            var current: View? = view
+            while (current != null) {
+                if (current === ancestor) return true
+                current = current.parent as? View
+            }
+            return false
+        }
+        val icons = ArrayList<Pair<View, RectF>>()
+        state.root.allViews.forEach { view ->
+            if (!view.isVisible || view.width <= 0 || view.height <= 0) return@forEach
+            if (view is TextView && view.text.isNotEmpty()) return@forEach
+            val children = (view as? ViewGroup)?.let { group ->
+                (0 until group.childCount).map(group::getChildAt)
+            }.orEmpty()
+            if (children.any { it.isVisible && it.width > 0 && it.height > 0 }) return@forEach
+            if (isUnder(view, state.decorationLayer) || isUnder(view, state.left) ||
+                isUnder(view, state.right) || isUnder(view, menuHost)
+            ) return@forEach
+            val bounds = boundsInHeaderRoot(view, state.root)
+            if (bounds.bottom < band.top - verticalSlop || bounds.top > band.bottom + verticalSlop) {
+                return@forEach
+            }
+            if (bounds.width() > iconMaxSize || bounds.height() > iconMaxSize) return@forEach
+            if (bounds.left < minLeft || bounds.left >= maxRight + 24f * density) return@forEach
+            icons += view to bounds
+        }
+        if (icons.size < 2) return
+        val sorted = icons.sortedBy { it.second.left }
+        val (anchor, anchorBounds) = sorted[sorted.size - 2]
+        val (tail, tailBounds) = sorted.last()
+        val gap = tailBounds.left - anchorBounds.right
+        if (gap <= targetGap + 0.5f || gap > 64f * density) return
+        shiftHeaderView(tail, targetGap - gap, state)
+    }
+
     /** 取标题走廊内所有可见叶子 (含群徽章 / 静音图标), 避免长标题的附属图标被挤出胶囊。 */
     private fun collectTitleCorridorLeaves(
         state: SeparatedHeaderState,
@@ -1536,8 +1588,8 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex {
 
     private fun shiftHeaderView(view: View, dx: Float, state: SeparatedHeaderState) {
         if (abs(dx) < 0.5f) return
-        val original = state.shiftedTranslations.getOrPut(view) { view.translationX }
-        view.translationX = original + dx
+        state.shiftedTranslations.getOrPut(view) { view.translationX }
+        view.translationX += dx
     }
 
     private fun syncSeparatedHeaderObservers(state: SeparatedHeaderState) {
