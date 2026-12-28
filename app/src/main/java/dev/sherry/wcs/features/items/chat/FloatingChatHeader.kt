@@ -460,6 +460,9 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex {
     ) {
         val layoutListeners = HashMap<View, View.OnLayoutChangeListener>()
         val shiftedTranslations = HashMap<View, Float>()
+        val savedTitleWidths = HashMap<View, Int>()
+        val savedTitlePaddings = HashMap<View, Rect>()
+        val savedTitleGravities = HashMap<View, Int>()
         val menuActionViews = HashSet<View>()
         lateinit var attachListener: View.OnAttachStateChangeListener
         lateinit var menuAttachListener: View.OnAttachStateChangeListener
@@ -1394,45 +1397,17 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex {
         }
         rightCards.sortBy { it.left }
 
-        var minLeft = (if (!leftCard.isEmpty) leftCard.right else edgeInsetPx) + gapPx
+        val minLeft = (if (!leftCard.isEmpty) leftCard.right else edgeInsetPx) + gapPx
         val rightCardLeft = rightCards.minOfOrNull { it.left } ?: (rootWidth - edgeInsetPx)
-        // 原生标题栏把免打扰铃铛固定在标题区最右端, 群名省略后与彩色徽章之间会出现大段空白;
-        // 先把末尾附属图标向左收拢贴紧徽章, 保证有 / 无未读时蓝色图标与铃铛都紧凑入囊。
-        compactTitleTrailingIcons(state, minLeft, rightCardLeft, density)
-        // 只按完整落在走廊内的叶子计算中间胶囊宽度, 包容群名与附属图标 (彩色徽章 / 静音铃铛)。
-        var titlePad = 12f * density
-        var minTitleGap = 6f * density
-        var titleContent = measureTitleCorridorBounds(state, minLeft - titlePad, rightCardLeft)
-            ?: measureVisibleContentBounds(state.title, state.root)
+        // 对齐 Hchat: 标题容器铺满走廊并水平居中, 长群名省略后两侧留白均匀,
+        // 群徽章与静音铃铛作为原生标题子树自然居中, 不再单独平移叶子。
+        val titlePad = 12f * density
+        alignTitleContainer(state, minLeft, rightCardLeft, titlePad, density)
+        val titleContent = measureVisibleContentBounds(state.title, state.root)
+            ?: measureTitleCorridorBounds(state, minLeft - titlePad, rightCardLeft)
             ?: boundsInHeaderRoot(state.title, state.root)
-        // 超长群名会在默认间距下顶到左胶囊并溢出中间胶囊左缘:
-        // 收紧走廊间距与内边距, 并在剩余空间内把标题叶子向右轻推, 保证文字和图标都完整入囊。
-        if (titleContent.left < minLeft + titlePad - 0.5f ||
-            titleContent.right > rightCardLeft - minTitleGap - titlePad + 0.5f
-        ) {
-            val compactGap = 2f * density
-            val compactPad = 14f * density
-            val compactMinTitleGap = 4f * density
-            minLeft = (if (!leftCard.isEmpty) leftCard.right else edgeInsetPx) + compactGap
-            titlePad = compactPad
-            minTitleGap = compactMinTitleGap
-            val compactContent = measureTitleCorridorBounds(state, minLeft - compactPad, rightCardLeft)
-                ?: titleContent
-            val shiftRight = minOf(
-                minLeft + compactPad - compactContent.left,
-                rightCardLeft - compactMinTitleGap - compactPad - compactContent.right,
-            ).coerceAtLeast(0f)
-            if (shiftRight > 0.5f) {
-                collectTitleCorridorLeaves(state, minLeft - compactPad, rightCardLeft)
-                    .forEach { (view, _) -> shiftHeaderView(view, shiftRight, state) }
-                titleContent = RectF(compactContent).apply { offset(shiftRight, 0f) }
-            } else {
-                titleContent = compactContent
-            }
-        }
         val titleStart = (titleContent.left - titlePad).coerceAtLeast(minLeft)
-        val titleMaxRight = rightCardLeft - minTitleGap
-        val titleEnd = (titleContent.right + titlePad).coerceAtMost(titleMaxRight)
+        val titleEnd = (titleContent.right + titlePad).coerceAtMost(rightCardLeft)
         val titleCard = if (titleEnd - titleStart >= 48f * density) {
             RectF(titleStart, pillTop, titleEnd, pillBottom)
         } else {
@@ -1483,53 +1458,149 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex {
         return result.takeIf { found && !it.isEmpty }
     }
 
-    /** 收拢标题走廊末尾的附属小图标 (彩色徽章 / 静音铃铛), 消除群名省略后的大片空白。 */
-    private fun compactTitleTrailingIcons(
+    /** 对齐 Hchat: 标题容器铺满走廊, 用左右 padding 精确约束内容区, 并让标题层级整体居中。 */
+    private fun alignTitleContainer(
         state: SeparatedHeaderState,
         minLeft: Float,
-        maxRight: Float,
+        rightCardLeft: Float,
+        titlePad: Float,
         density: Float,
     ) {
-        val band = boundsInHeaderRoot(state.title, state.root)
-        val verticalSlop = 10f * density
-        val iconMaxSize = 34f * density
-        val targetGap = 0f * density
-        val menuHost = state.menuHost
-        fun isUnder(view: View, ancestor: View?): Boolean {
-            if (ancestor == null) return false
-            var current: View? = view
-            while (current != null) {
-                if (current === ancestor) return true
-                current = current.parent as? View
-            }
-            return false
+        val title = state.title
+        val rootWidth = state.root.width.toFloat()
+        val availLeft = (minLeft + titlePad).coerceAtLeast(0f)
+        val availRight = (rightCardLeft - titlePad).coerceAtMost(rootWidth)
+        val corridorWidth = availRight - availLeft
+        if (corridorWidth < 36f * density) return
+
+        val barCenter = rootWidth / 2f
+        val maxSymHalf = minOf(barCenter - availLeft, availRight - barCenter)
+        val symMarginSlop = 4f * density
+        val estimatedWidth = estimateNaturalTitleWidth(title)
+        val targetLeft: Float
+        val targetRight: Float
+        if (estimatedWidth in 1f..(maxSymHalf * 2f - symMarginSlop) &&
+            maxSymHalf >= 32f * density
+        ) {
+            targetLeft = (barCenter - maxSymHalf).coerceAtLeast(availLeft)
+            targetRight = (barCenter + maxSymHalf).coerceAtMost(availRight)
+        } else {
+            targetLeft = availLeft
+            targetRight = availRight
         }
-        val icons = ArrayList<Pair<View, RectF>>()
-        state.root.allViews.forEach { view ->
-            if (!view.isVisible || view.width <= 0 || view.height <= 0) return@forEach
-            if (view is TextView && view.text.isNotEmpty()) return@forEach
-            val children = (view as? ViewGroup)?.let { group ->
-                (0 until group.childCount).map(group::getChildAt)
-            }.orEmpty()
-            if (children.any { it.isVisible && it.width > 0 && it.height > 0 }) return@forEach
-            if (isUnder(view, state.decorationLayer) || isUnder(view, state.left) ||
-                isUnder(view, state.right) || isUnder(view, menuHost)
-            ) return@forEach
-            val bounds = boundsInHeaderRoot(view, state.root)
-            if (bounds.bottom < band.top - verticalSlop || bounds.top > band.bottom + verticalSlop) {
-                return@forEach
+        val desiredPadLeft = targetLeft.roundToInt().coerceAtLeast(0)
+        val desiredPadRight = (rootWidth - targetRight).roundToInt().coerceAtLeast(0)
+
+        val lp = title.layoutParams
+        if (lp != null) {
+            if (!state.savedTitleWidths.containsKey(title)) {
+                state.savedTitleWidths[title] = lp.width
             }
-            if (bounds.width() > iconMaxSize || bounds.height() > iconMaxSize) return@forEach
-            if (bounds.left < minLeft || bounds.left >= maxRight + 24f * density) return@forEach
-            icons += view to bounds
+            if (lp.width != ViewGroup.LayoutParams.MATCH_PARENT) {
+                lp.width = ViewGroup.LayoutParams.MATCH_PARENT
+                title.layoutParams = lp
+            }
         }
-        if (icons.size < 2) return
-        val sorted = icons.sortedBy { it.second.left }
-        val (anchor, anchorBounds) = sorted[sorted.size - 2]
-        val (tail, tailBounds) = sorted.last()
-        val gap = tailBounds.left - anchorBounds.right
-        if (gap <= targetGap + 0.5f || gap > 64f * density) return
-        shiftHeaderView(tail, targetGap - gap, state)
+        val savedPad = state.savedTitlePaddings.getOrPut(title) {
+            Rect(title.paddingLeft, title.paddingTop, title.paddingRight, title.paddingBottom)
+        }
+        if (title.paddingLeft != desiredPadLeft || title.paddingRight != desiredPadRight ||
+            title.paddingTop != savedPad.top || title.paddingBottom != savedPad.bottom
+        ) {
+            title.setPadding(desiredPadLeft, savedPad.top, desiredPadRight, savedPad.bottom)
+        }
+        centerTitleHierarchy(title, state)
+    }
+
+    private fun centerTitleHierarchy(root: View, state: SeparatedHeaderState) {
+        fun visit(view: View) {
+            when (view) {
+                is LinearLayout -> centerGravity(view, state)
+                is RelativeLayout -> centerGravity(view, state)
+                is TextView -> centerGravity(view, state)
+            }
+            if (view is ViewGroup) {
+                for (index in 0 until view.childCount) visit(view.getChildAt(index))
+            }
+        }
+        visit(root)
+    }
+
+    private fun centerGravity(view: View, state: SeparatedHeaderState) {
+        if (!state.savedTitleGravities.containsKey(view)) {
+            state.savedTitleGravities[view] = view.gravity
+        }
+        if (view.gravity != Gravity.CENTER) view.gravity = Gravity.CENTER
+    }
+
+    private fun estimateNaturalTitleWidth(root: View): Int {
+        var maxRowWidth = 0
+        fun walkRows(view: View) {
+            if (!view.isVisible || view.width <= 0 || view.height <= 0) return
+            if (view is LinearLayout && view.orientation == LinearLayout.HORIZONTAL) {
+                var sum = view.paddingLeft + view.paddingRight
+                for (index in 0 until view.childCount) {
+                    sum += measureNaturalHorizontalChild(view.getChildAt(index))
+                }
+                if (sum > maxRowWidth) maxRowWidth = sum
+                return
+            }
+            if (view is TextView && !view.text.isNullOrBlank()) {
+                val width = view.paint.measureText(view.text.toString()).roundToInt() +
+                    view.paddingLeft + view.paddingRight
+                if (width > maxRowWidth) maxRowWidth = width
+                return
+            }
+            if (view is ViewGroup) {
+                for (index in 0 until view.childCount) walkRows(view.getChildAt(index))
+            }
+        }
+        walkRows(root)
+        return maxRowWidth
+    }
+
+    private fun measureNaturalHorizontalChild(view: View): Int {
+        if (view.visibility != View.VISIBLE) return 0
+        val margins = (view.layoutParams as? ViewGroup.MarginLayoutParams)?.let {
+            it.leftMargin + it.rightMargin
+        } ?: 0
+        return when (view) {
+            is TextView -> {
+                val text = view.text?.toString().orEmpty()
+                if (text.isEmpty()) 0 else
+                    view.paint.measureText(text).roundToInt() + view.paddingLeft + view.paddingRight + margins
+            }
+            is ImageView -> {
+                if (view.drawable != null) view.width.coerceAtLeast(view.measuredWidth) + margins else 0
+            }
+            is ViewGroup -> {
+                var sum = view.paddingLeft + view.paddingRight
+                for (index in 0 until view.childCount) sum += measureNaturalHorizontalChild(view.getChildAt(index))
+                sum + margins
+            }
+            else -> 0
+        }
+    }
+
+    private fun restoreTitleAlignment(state: SeparatedHeaderState) {
+        state.savedTitleWidths.forEach { (view, width) ->
+            val lp = view.layoutParams ?: return@forEach
+            lp.width = width
+            view.layoutParams = lp
+        }
+        state.savedTitleWidths.clear()
+        state.savedTitlePaddings.forEach { (view, pad) ->
+            view.setPadding(pad.left, pad.top, pad.right, pad.bottom)
+        }
+        state.savedTitlePaddings.clear()
+        state.savedTitleGravities.forEach { (view, gravity) ->
+            when (view) {
+                is LinearLayout -> view.gravity = gravity
+                is RelativeLayout -> view.gravity = gravity
+                is TextView -> view.gravity = gravity
+            }
+        }
+        state.savedTitleGravities.clear()
     }
 
     /** 取标题走廊内所有可见叶子 (含群徽章 / 静音图标), 避免长标题的附属图标被挤出胶囊。 */
@@ -1695,6 +1766,7 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex {
         if (restoreVisuals) {
             restoreShiftedTranslations(state)
             state.shiftedTranslations.clear()
+            restoreTitleAlignment(state)
             state.visualStates.forEach { original ->
                 original.view.background = original.background
                 original.view.outlineProvider = original.outlineProvider
