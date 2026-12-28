@@ -725,7 +725,8 @@ object FloatingChatFooter : ClickableFeature(), IResolveDex {
         if (!originalFooterTextColors.containsKey(button)) {
             originalFooterTextColors[button] = button.textColors
         }
-        val desired = if (darkMode) 0xF2F2F7 else 0x191919
+        // 必须用带不透明 alpha 的 Color.rgb, 直接写 0xF2F2F7 / 0x191919 会得到 alpha=0 的全透明色
+        val desired = if (darkMode) Color.rgb(242, 242, 247) else Color.rgb(25, 25, 25)
         if (button.currentTextColor != desired) button.setTextColor(desired)
     }
 
