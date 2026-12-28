@@ -353,6 +353,26 @@ internal class FooterCapsuleDecorationView(context: Context) : View(context) {
     fun shadowPadding(elevationPx: Float): Int =
         (elevationPx * 1.5f + elevationPx * 0.5f + 2f).roundToInt().coerceAtLeast(1)
 
+    /**
+     * 测量阶段必须报 0 尺寸：这张覆盖层只是画在输入控件下方，不能撑大 ChatFooter。
+     * 否则它的高度跟着 footer.height 增长，而 footerHeightExcludingPanel 又会把它计入
+     * 悬浮高度，形成每帧放大的正反馈（输入框持续上移）。
+     */
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        setMeasuredDimension(0, 0)
+    }
+
+    /** 布局完成后由宿主手动扩到 footer 全尺寸 + 阴影留白，不参与父容器的测量与排版。 */
+    fun layoutFor(footer: View, shadowPadding: Int) {
+        val left = -shadowPadding
+        val top = -shadowPadding
+        val right = footer.width + shadowPadding
+        val bottom = footer.height + shadowPadding
+        if (this.left != left || this.top != top || this.right != right || this.bottom != bottom) {
+            layout(left, top, right, bottom)
+        }
+    }
+
     fun update(
         next: List<FooterCapsule>,
         offset: Float,

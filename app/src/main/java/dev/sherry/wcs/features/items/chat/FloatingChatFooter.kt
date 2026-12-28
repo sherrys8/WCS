@@ -555,7 +555,13 @@ object FloatingChatFooter : ClickableFeature(), IResolveDex {
         var sum = 0
         for (i in 0 until root.childCount) {
             val child = root.getChildAt(i)
-            if (child !== panel && child.visibility != View.GONE) sum += child.height
+            // 分体胶囊的装饰覆盖层手动 layout 到超出 footer 的尺寸，不是输入行内容，
+            // 不能计入悬浮高度，否则与 applyBottomMargin / refreshFooterCapsules 形成正反馈。
+            if (child !== panel && child !is FooterCapsuleDecorationView &&
+                child.visibility != View.GONE
+            ) {
+                sum += child.height
+            }
         }
         return sum
     }
@@ -664,10 +670,7 @@ object FloatingChatFooter : ClickableFeature(), IResolveDex {
                 footer.addView(
                     view,
                     0,
-                    RelativeLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                    ),
+                    RelativeLayout.LayoutParams(0, 0),
                 )
             }
         }
@@ -705,18 +708,7 @@ object FloatingChatFooter : ClickableFeature(), IResolveDex {
         val density = footer.resources.displayMetrics.density
         val elevationPx = elevationDp * density
         val shadowPadding = decoration.shadowPadding(elevationPx)
-        val params = decoration.layoutParams as? ViewGroup.MarginLayoutParams ?: return
-        val targetWidth = footer.width + shadowPadding * 2
-        val targetHeight = footer.height + shadowPadding * 2
-        if (params.width != targetWidth || params.height != targetHeight ||
-            params.leftMargin != -shadowPadding || params.topMargin != -shadowPadding
-        ) {
-            params.width = targetWidth
-            params.height = targetHeight
-            params.leftMargin = -shadowPadding
-            params.topMargin = -shadowPadding
-            decoration.layoutParams = params
-        }
+        decoration.layoutFor(footer, shadowPadding)
         decoration.update(
             next = FooterCapsuleLayout.compute(refs, cornerRadiusDp, movePanelAbove, density),
             offset = shadowPadding.toFloat(),
