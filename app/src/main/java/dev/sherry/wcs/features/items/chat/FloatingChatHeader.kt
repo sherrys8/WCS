@@ -1335,6 +1335,14 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex {
             ?: boundsInHeaderRoot(state.left, state.root)
         val backIcon = state.left.allViews.firstOrNull { it is ImageView && it.isVisible && it.width > 0 }
         val backBounds = backIcon?.let { boundsInHeaderRoot(it, state.root) } ?: leftContent
+        // 微信返回箭头在 ImageView 内带不对称 padding, 可见图标中心并不等于视图中心;
+        // 右侧按可见内容居中, 左侧也必须按内容区光学中心对齐, 否则箭头会偏右。
+        val backOpticalCenter = if (backIcon != null) {
+            backBounds.left + backIcon.paddingLeft +
+                (backIcon.width - backIcon.paddingLeft - backIcon.paddingRight) / 2f
+        } else {
+            backBounds.centerX()
+        }
         val badgeText = state.left.allViews.firstOrNull {
             it is TextView && it.isVisible && it.width > 0 && it.text.isNotEmpty() && it.text.length <= 4
         }
@@ -1344,22 +1352,23 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex {
 
         val leftTargetCenter = edgeInsetPx + buttonDiameter / 2f
         val rightTargetCenter = rootWidth - edgeInsetPx - buttonDiameter / 2f
-        val leftShift = leftTargetCenter - backBounds.centerX()
+        val leftShift = leftTargetCenter - backOpticalCenter
         shiftHeaderView(state.left, leftShift, state)
         backBounds.offset(leftShift, 0f)
         badgeBounds?.offset(leftShift, 0f)
+        val backCenteredX = leftTargetCenter
 
         val leftCard = if (badgeBounds != null &&
             badgeBounds.left >= backBounds.right - 4f * density
         ) {
-            val capsuleLeft = backBounds.centerX() - buttonDiameter / 2f
+            val capsuleLeft = backCenteredX - buttonDiameter / 2f
             val capsuleRight = maxOf(
-                backBounds.centerX() + buttonDiameter / 2f,
+                backCenteredX + buttonDiameter / 2f,
                 badgeBounds.right + 10f * density,
             )
             RectF(capsuleLeft, pillTop, capsuleRight, pillBottom)
         } else {
-            circleCenteredAt(backBounds.centerX(), buttonDiameter)
+            circleCenteredAt(backCenteredX, buttonDiameter)
         }
 
         // 右侧: 把菜单整体平移到贴边中心, 每个可见菜单按钮各画一枚正圆。
@@ -1387,12 +1396,21 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex {
         rightCards.sortBy { it.left }
 
         val minLeft = (if (!leftCard.isEmpty) leftCard.right else edgeInsetPx) + gapPx
-        val maxRight = (rightCards.minOfOrNull { it.left } ?: (rootWidth - edgeInsetPx)) - gapPx
-        val titleContent = measureTitleCorridorBounds(state, minLeft, maxRight)
+        val rightCardLeft = rightCards.minOfOrNull { it.left } ?: (rootWidth - edgeInsetPx)
+        // 标题附属图标 (彩色徽章 / 静音铃铛) 可能顶到走廊右缘, 整体在走廊内向左腾出空间,
+        // 保证它们与群名一起完整落进中间胶囊, 同时与右胶囊保持最小间距。
+        val minTitleGap = 8f * density
+        val titleSafeRight = rightCardLeft - minTitleGap - titlePad
+        val corridorLeaves = collectTitleCorridorLeaves(state, minLeft - titlePad, rightCardLeft)
+        val titleOverflow = (corridorLeaves.maxOfOrNull { it.second.right } ?: 0f) - titleSafeRight
+        if (titleOverflow > 0.5f) {
+            corridorLeaves.forEach { (view, _) -> shiftHeaderView(view, -titleOverflow, state) }
+        }
+        val titleContent = measureTitleCorridorBounds(state, minLeft - titlePad, rightCardLeft)
             ?: measureVisibleContentBounds(state.title, state.root)
             ?: boundsInHeaderRoot(state.title, state.root)
         val titleStart = (titleContent.left - titlePad).coerceAtLeast(minLeft)
-        val titleEnd = (titleContent.right + titlePad).coerceAtMost(maxRight)
+        val titleEnd = (titleContent.right + titlePad).coerceAtMost(rightCardLeft - minTitleGap)
         val titleCard = if (titleEnd - titleStart >= 48f * density) {
             RectF(titleStart, pillTop, titleEnd, pillBottom)
         } else {
@@ -1444,11 +1462,11 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex {
     }
 
     /** 取标题走廊内所有可见叶子 (含群徽章 / 静音图标), 避免长标题的附属图标被挤出胶囊。 */
-    private fun measureTitleCorridorBounds(
+    private fun collectTitleCorridorLeaves(
         state: SeparatedHeaderState,
         minLeft: Float,
         maxRight: Float,
-    ): RectF? {
+    ): List<Pair<View, RectF>> {
         val band = boundsInHeaderRoot(state.title, state.root)
         val verticalSlop = 10f * state.root.resources.displayMetrics.density
         fun isUnder(view: View, ancestor: View): Boolean {
@@ -1459,8 +1477,7 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex {
             }
             return false
         }
-        val result = RectF()
-        var found = false
+        val leaves = ArrayList<Pair<View, RectF>>()
         state.root.allViews.forEach { view ->
             if (!view.isVisible || view.width <= 0 || view.height <= 0) return@forEach
             if (isUnder(view, state.decorationLayer)) return@forEach
@@ -1473,10 +1490,21 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex {
                 return@forEach
             }
             if (bounds.right <= minLeft || bounds.left >= maxRight) return@forEach
-            if (found) result.union(bounds) else result.set(bounds)
-            found = true
+            leaves += view to bounds
         }
-        return result.takeIf { found && !it.isEmpty }
+        return leaves
+    }
+
+    private fun measureTitleCorridorBounds(
+        state: SeparatedHeaderState,
+        minLeft: Float,
+        maxRight: Float,
+    ): RectF? {
+        val result = RectF()
+        collectTitleCorridorLeaves(state, minLeft, maxRight).forEach { (_, bounds) ->
+            if (result.isEmpty) result.set(bounds) else result.union(bounds)
+        }
+        return result.takeIf { !it.isEmpty }
     }
 
     private fun restoreShiftedTranslations(state: SeparatedHeaderState) {
