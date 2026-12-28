@@ -1330,8 +1330,8 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex {
         syncMenuHost(state)
         syncSeparatedHeaderObservers(state)
         val density = state.root.resources.displayMetrics.density
-        // 对齐 Hchat 顶栏: 阴影固定 8dp, 不可调; 一体式卡片仍沿用 elevationDp。
-        val elevationPx = 8f * density
+        // 阴影强度滑块同时驱动纯色装饰层与玻璃层的投影 (默认 4dp 对应 8dp 半径)。
+        val elevationPx = elevationDp * density
         val shadowPadding = state.decoration.shadowPadding(elevationPx)
         val targetWidth = state.root.width + shadowPadding * 2
         val targetHeight = state.root.height + shadowPadding * 2
@@ -1505,10 +1505,19 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex {
                     )
                 }
             }
+            val shadowScale = elevationDp.coerceIn(0, 16) / 4f
             val nextGlassState = ChatGlassRenderState(
                 capsules = caps,
                 config = glassConfig,
-                shadow = ChatGlassShadow(radiusDp = 8f, alphaLight = 0.09f, alphaDark = 0.30f),
+                shadow = if (elevationDp > 0) {
+                    ChatGlassShadow(
+                        radiusDp = elevationDp * 2f,
+                        alphaLight = (0.09f * shadowScale).coerceAtMost(0.36f),
+                        alphaDark = (0.30f * shadowScale).coerceAtMost(0.60f),
+                    )
+                } else {
+                    ChatGlassShadow(radiusDp = 0f, alphaLight = 0f, alphaDark = 0f)
+                },
                 band = ChatBackdropBand.TOP,
                 sourceView = sourceView,
                 scrollTrackView = scrollTrackView,
@@ -3405,10 +3414,7 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex {
                                     )
                                 }
                             }
-                            item(
-                                key = "elevation",
-                                animatedVisibility = layoutStyle == HeaderLayoutStyle.INTEGRATED,
-                            ) {
+                            item(key = "elevation") {
                                 BaseItemContainer {
                                     IntNumberPickerWidget(
                                         title = stringResource(R.string.chat_floating_elevation_label),
