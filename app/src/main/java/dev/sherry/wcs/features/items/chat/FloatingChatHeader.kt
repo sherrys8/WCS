@@ -57,6 +57,13 @@ import dev.sherry.wcs.dexkit.abc.IResolveDex
 import dev.sherry.wcs.dexkit.dsl.dexMethod
 import dev.sherry.wcs.features.core.ClickableFeature
 import dev.sherry.wcs.features.core.FeatureCategoryIds
+import dev.sherry.wcs.features.items.chat.liquid.ChatBackdropBand
+import dev.sherry.wcs.features.items.chat.liquid.ChatGlassCapsule
+import dev.sherry.wcs.features.items.chat.liquid.ChatGlassConfig
+import dev.sherry.wcs.features.items.chat.liquid.ChatGlassHost
+import dev.sherry.wcs.features.items.chat.liquid.ChatGlassRenderState
+import dev.sherry.wcs.features.items.chat.liquid.ChatGlassShadow
+import dev.sherry.wcs.features.items.chat.liquid.findChatGlassSources
 import dev.sherry.wcs.preferences.WePrefs.Companion.prefOption
 import dev.sherry.wcs.ui.content.AlertDialogContent
 import dev.sherry.wcs.ui.content.TextButton
@@ -66,6 +73,7 @@ import dev.sherry.wcs.ui.content.m3.DropDownMenuWidget
 import dev.sherry.wcs.ui.content.m3.DropdownOption
 import dev.sherry.wcs.ui.content.m3.IntNumberPickerWidget
 import dev.sherry.wcs.ui.content.m3.SegmentedColumn
+import dev.sherry.wcs.ui.content.m3.SwitchWidget
 import dev.sherry.wcs.ui.utils.allViews
 import dev.sherry.wcs.ui.utils.findViewWhich
 import dev.sherry.wcs.ui.utils.findViewsWhich
@@ -217,6 +225,19 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex {
     private var headerLayoutStyleName by prefOption(
         "floating_chat_header_layout_style",
         HeaderLayoutStyle.SEPARATED.name,
+    )
+    private var glassEnabled by prefOption("floating_chat_header_glass_enabled", true)
+    private var glassBlurRadius by prefOption("floating_chat_header_glass_blur_radius", 6)
+    private var glassRefraction by prefOption("floating_chat_header_glass_refraction", 14)
+    private var glassAlpha by prefOption("floating_chat_header_glass_alpha", 24)
+    private var glassDispersion by prefOption("floating_chat_header_glass_dispersion", false)
+
+    private fun currentGlassConfig(): ChatGlassConfig = ChatGlassConfig(
+        enabled = glassEnabled,
+        blurRadius = glassBlurRadius.coerceIn(0, 40),
+        refraction = glassRefraction.coerceIn(0, 36),
+        glassAlpha = glassAlpha.coerceIn(0, 100),
+        dispersion = glassDispersion,
     )
 
     private var headerLayoutStyle: HeaderLayoutStyle
@@ -454,6 +475,7 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex {
         var menuHost: ViewGroup?,
         val decorationLayer: FrameLayout,
         val decoration: SeparatedHeaderDecorationView,
+        val glassHost: ChatGlassHost,
         val surfaceColor: Int,
         val visualStates: List<HeaderVisualState>,
         val clipStates: List<HeaderClipState>,
@@ -470,6 +492,8 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex {
         var menuRetryObserver: ViewTreeObserver? = null
         var menuRetryListener: ViewTreeObserver.OnGlobalLayoutListener? = null
         var updatePosted = false
+        var glassRefreshToken = 0
+        var lastGlassState: ChatGlassRenderState? = null
     }
 
     private class SeparatedHeaderDecorationView(context: Context) : View(context) {
@@ -1115,6 +1139,15 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex {
                 ViewGroup.LayoutParams.MATCH_PARENT,
             ),
         )
+        val glassHost = ChatGlassHost(header.context)
+        decorationLayer.addView(
+            glassHost,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                Gravity.FILL,
+            ),
+        )
         val state = SeparatedHeaderState(
             layout = layout,
             header = header,
@@ -1126,6 +1159,7 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex {
             menuHost = menuHost,
             decorationLayer = decorationLayer,
             decoration = decoration,
+            glassHost = glassHost,
             surfaceColor = surfaceColor,
             visualStates = visualStates,
             clipStates = clipStates,
@@ -1296,7 +1330,8 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex {
         syncMenuHost(state)
         syncSeparatedHeaderObservers(state)
         val density = state.root.resources.displayMetrics.density
-        val elevationPx = elevationDp * density
+        // 对齐 Hchat 顶栏: 阴影固定 8dp, 不可调; 一体式卡片仍沿用 elevationDp。
+        val elevationPx = 8f * density
         val shadowPadding = state.decoration.shadowPadding(elevationPx)
         val targetWidth = state.root.width + shadowPadding * 2
         val targetHeight = state.root.height + shadowPadding * 2
@@ -1309,6 +1344,16 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex {
             params.leftMargin = -shadowPadding
             params.topMargin = -shadowPadding
             state.decoration.layoutParams = params
+        }
+        val glassParams = state.glassHost.layoutParams as FrameLayout.LayoutParams
+        if (glassParams.width != targetWidth || glassParams.height != targetHeight ||
+            glassParams.leftMargin != -shadowPadding || glassParams.topMargin != -shadowPadding
+        ) {
+            glassParams.width = targetWidth
+            glassParams.height = targetHeight
+            glassParams.leftMargin = -shadowPadding
+            glassParams.topMargin = -shadowPadding
+            state.glassHost.layoutParams = glassParams
         }
 
         val rootWidth = state.root.width.toFloat()
@@ -1420,17 +1465,76 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex {
             RectF()
         }
 
-        state.decoration.update(
-            left = leftCard,
-            title = titleCard,
-            rights = rightCards,
-            offset = shadowPadding.toFloat(),
-            cornerRadiusPx = pillCorner,
-            elevationPx = elevationPx,
-            surfaceColor = state.surfaceColor,
-            darkMode = state.root.context.isDarkMode,
-            density = density,
-        )
+        val glassConfig = currentGlassConfig()
+        val useGlass = glassConfig.enabled && Build.VERSION.SDK_INT >= 33
+        state.decoration.visibility = if (useGlass) View.GONE else View.VISIBLE
+        if (useGlass) {
+            val (sourceView, scrollTrackView) = findChatGlassSources(state.layout)
+            val caps = buildList {
+                if (!leftCard.isEmpty) {
+                    add(
+                        ChatGlassCapsule(
+                            (leftCard.left + shadowPadding).roundToInt(),
+                            (leftCard.top + shadowPadding).roundToInt(),
+                            (leftCard.right + shadowPadding).roundToInt(),
+                            (leftCard.bottom + shadowPadding).roundToInt(),
+                            leftCard.height() / 2f,
+                        ),
+                    )
+                }
+                if (!titleCard.isEmpty) {
+                    add(
+                        ChatGlassCapsule(
+                            (titleCard.left + shadowPadding).roundToInt(),
+                            (titleCard.top + shadowPadding).roundToInt(),
+                            (titleCard.right + shadowPadding).roundToInt(),
+                            (titleCard.bottom + shadowPadding).roundToInt(),
+                            pillCorner,
+                        ),
+                    )
+                }
+                rightCards.filterNot { it.isEmpty }.forEach { rect ->
+                    add(
+                        ChatGlassCapsule(
+                            (rect.left + shadowPadding).roundToInt(),
+                            (rect.top + shadowPadding).roundToInt(),
+                            (rect.right + shadowPadding).roundToInt(),
+                            (rect.bottom + shadowPadding).roundToInt(),
+                            rect.height() / 2f,
+                        ),
+                    )
+                }
+            }
+            val nextGlassState = ChatGlassRenderState(
+                capsules = caps,
+                config = glassConfig,
+                shadow = ChatGlassShadow(radiusDp = 8f, alphaLight = 0.09f, alphaDark = 0.30f),
+                band = ChatBackdropBand.TOP,
+                sourceView = sourceView,
+                scrollTrackView = scrollTrackView,
+                fillColorArgb = state.surfaceColor,
+                isDark = state.root.context.isDarkMode,
+                refreshToken = state.glassRefreshToken,
+            )
+            if (state.lastGlassState != nextGlassState) {
+                state.lastGlassState = nextGlassState
+                state.glassHost.render(nextGlassState)
+            }
+        } else {
+            state.lastGlassState = null
+            state.glassHost.render(ChatGlassRenderState())
+            state.decoration.update(
+                left = leftCard,
+                title = titleCard,
+                rights = rightCards,
+                offset = shadowPadding.toFloat(),
+                cornerRadiusPx = pillCorner,
+                elevationPx = elevationPx,
+                surfaceColor = state.surfaceColor,
+                darkMode = state.root.context.isDarkMode,
+                density = density,
+            )
+        }
     }
 
     private fun boundsInHeaderRoot(view: View, root: View): RectF {
@@ -1774,6 +1878,8 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex {
         if (state.decorationLayer.parent === state.root) {
             state.root.removeView(state.decorationLayer)
         }
+        state.glassHost.destroy()
+        state.lastGlassState = null
         if (restoreVisuals) {
             restoreShiftedTranslations(state)
             state.shiftedTranslations.clear()
@@ -3169,6 +3275,12 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex {
             var extraGap by remember { mutableIntStateOf(extraGapDp) }
             var elevation by remember { mutableIntStateOf(elevationDp) }
             var componentGap by remember { mutableIntStateOf(componentGapDp) }
+            var glassOn by remember { mutableStateOf(glassEnabled) }
+            var blur by remember { mutableIntStateOf(glassBlurRadius) }
+            var refraction by remember { mutableIntStateOf(glassRefraction) }
+            var alpha by remember { mutableIntStateOf(glassAlpha) }
+            var dispersion by remember { mutableStateOf(glassDispersion) }
+            val glassSupported = Build.VERSION.SDK_INT >= 33
 
             AlertDialogContent(
                 title = { Text(stringResource(R.string.chat_floating_header_title)) },
@@ -3293,7 +3405,10 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex {
                                     )
                                 }
                             }
-                            item {
+                            item(
+                                key = "elevation",
+                                animatedVisibility = layoutStyle == HeaderLayoutStyle.INTEGRATED,
+                            ) {
                                 BaseItemContainer {
                                     IntNumberPickerWidget(
                                         title = stringResource(R.string.chat_floating_elevation_label),
@@ -3305,6 +3420,104 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex {
                                         onValueChange = {
                                             elevation = it
                                             elevationDp = it
+                                            scheduleAllLayouts(RECONCILE_LAYOUT)
+                                        },
+                                    )
+                                }
+                            }
+                            item(
+                                key = "glass_enabled",
+                                animatedVisibility = layoutStyle == HeaderLayoutStyle.SEPARATED && glassSupported,
+                            ) {
+                                BaseItemContainer {
+                                    SwitchWidget(
+                                        iconPlaceholder = false,
+                                        title = stringResource(R.string.chat_floating_glass_enabled_label),
+                                        checked = glassOn,
+                                        onCheckedChange = {
+                                            glassOn = it
+                                            glassEnabled = it
+                                            scheduleAllLayouts(RECONCILE_LAYOUT)
+                                        },
+                                    )
+                                }
+                            }
+                            item(
+                                key = "glass_blur",
+                                animatedVisibility = layoutStyle == HeaderLayoutStyle.SEPARATED &&
+                                    glassSupported && glassOn,
+                            ) {
+                                BaseItemContainer {
+                                    IntNumberPickerWidget(
+                                        title = stringResource(R.string.chat_floating_glass_blur, blur),
+                                        value = blur,
+                                        startInt = 0,
+                                        endInt = 40,
+                                        stepSize = 1,
+                                        onValueChange = {
+                                            blur = it
+                                            glassBlurRadius = it
+                                            scheduleAllLayouts(RECONCILE_LAYOUT)
+                                        },
+                                    )
+                                }
+                            }
+                            item(
+                                key = "glass_refraction",
+                                animatedVisibility = layoutStyle == HeaderLayoutStyle.SEPARATED &&
+                                    glassSupported && glassOn,
+                            ) {
+                                BaseItemContainer {
+                                    IntNumberPickerWidget(
+                                        title = stringResource(R.string.chat_floating_glass_refraction, refraction),
+                                        value = refraction,
+                                        startInt = 0,
+                                        endInt = 36,
+                                        stepSize = 1,
+                                        onValueChange = {
+                                            refraction = it
+                                            glassRefraction = it
+                                            scheduleAllLayouts(RECONCILE_LAYOUT)
+                                        },
+                                    )
+                                }
+                            }
+                            item(
+                                key = "glass_alpha",
+                                animatedVisibility = layoutStyle == HeaderLayoutStyle.SEPARATED && glassSupported,
+                            ) {
+                                BaseItemContainer {
+                                    IntNumberPickerWidget(
+                                        title = stringResource(
+                                            if (glassOn) R.string.chat_floating_glass_surface_alpha
+                                            else R.string.chat_floating_glass_background_alpha,
+                                            alpha,
+                                        ),
+                                        value = alpha,
+                                        startInt = 0,
+                                        endInt = 100,
+                                        stepSize = 1,
+                                        onValueChange = {
+                                            alpha = it
+                                            glassAlpha = it
+                                            scheduleAllLayouts(RECONCILE_LAYOUT)
+                                        },
+                                    )
+                                }
+                            }
+                            item(
+                                key = "glass_dispersion",
+                                animatedVisibility = layoutStyle == HeaderLayoutStyle.SEPARATED &&
+                                    glassSupported && glassOn,
+                            ) {
+                                BaseItemContainer {
+                                    SwitchWidget(
+                                        iconPlaceholder = false,
+                                        title = stringResource(R.string.chat_floating_glass_dispersion_label),
+                                        checked = dispersion,
+                                        onCheckedChange = {
+                                            dispersion = it
+                                            glassDispersion = it
                                             scheduleAllLayouts(RECONCILE_LAYOUT)
                                         },
                                     )

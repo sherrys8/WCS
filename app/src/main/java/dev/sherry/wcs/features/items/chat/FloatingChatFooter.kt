@@ -54,6 +54,13 @@ import dev.sherry.wcs.dexkit.abc.IResolveDex
 import dev.sherry.wcs.dexkit.dsl.dexMethod
 import dev.sherry.wcs.features.core.ClickableFeature
 import dev.sherry.wcs.features.core.FeatureCategoryIds
+import dev.sherry.wcs.features.items.chat.liquid.ChatBackdropBand
+import dev.sherry.wcs.features.items.chat.liquid.ChatGlassCapsule
+import dev.sherry.wcs.features.items.chat.liquid.ChatGlassConfig
+import dev.sherry.wcs.features.items.chat.liquid.ChatGlassHost
+import dev.sherry.wcs.features.items.chat.liquid.ChatGlassRenderState
+import dev.sherry.wcs.features.items.chat.liquid.ChatGlassShadow
+import dev.sherry.wcs.features.items.chat.liquid.findChatGlassSources
 import dev.sherry.wcs.features.items.chat.FloatingChatFooter.PANEL_TOP_RESERVE_DP
 import dev.sherry.wcs.features.items.chat.FloatingChatFooter.maxPanelHeight
 import dev.sherry.wcs.features.items.chat.FloatingChatFooter.movePanelAbove
@@ -195,6 +202,20 @@ object FloatingChatFooter : ClickableFeature(), IResolveDex {
         SEPARATED,
     }
 
+    private var glassEnabled by prefOption("floating_chat_footer_glass_enabled", true)
+    private var glassBlurRadius by prefOption("floating_chat_footer_glass_blur_radius", 6)
+    private var glassRefraction by prefOption("floating_chat_footer_glass_refraction", 30)
+    private var glassAlpha by prefOption("floating_chat_footer_glass_alpha", 24)
+    private var glassDispersion by prefOption("floating_chat_footer_glass_dispersion", false)
+
+    private fun currentGlassConfig(): ChatGlassConfig = ChatGlassConfig(
+        enabled = glassEnabled,
+        blurRadius = glassBlurRadius.coerceIn(0, 40),
+        refraction = glassRefraction.coerceIn(0, 36),
+        glassAlpha = glassAlpha.coerceIn(0, 100),
+        dispersion = glassDispersion,
+    )
+
     private var cornerRadiusDp by prefOption("floating_chat_footer_corner_radius", DEFAULT_CORNER_RADIUS)
     private var sideMarginDp by prefOption("floating_chat_footer_side_margin", DEFAULT_SIDE_MARGIN)
     private var bottomGapDp by prefOption("floating_chat_footer_bottom_gap", DEFAULT_BOTTOM_GAP)
@@ -217,6 +238,8 @@ object FloatingChatFooter : ClickableFeature(), IResolveDex {
     private val originalFooterClipToPadding = WeakHashMap<ViewGroup, Boolean>()
     private val originalFooterTextColors = WeakHashMap<Button, ColorStateList>()
     private val footerDecorations = WeakHashMap<View, FooterCapsuleDecorationView>()
+    private val footerGlassHosts = WeakHashMap<View, ChatGlassHost>()
+    private val footerGlassStates = WeakHashMap<View, ChatGlassRenderState>()
     private val footerCapsuleRefs = WeakHashMap<View, FooterCapsuleRefs>()
     private val activeFooters = WeakHashMap<ChatFooter, Boolean>()
 
@@ -647,6 +670,11 @@ object FloatingChatFooter : ClickableFeature(), IResolveDex {
             footerDecorations.remove(footer)?.let { decoration ->
                 (decoration.parent as? ViewGroup)?.removeView(decoration)
             }
+            footerGlassHosts.remove(footer)?.let { host ->
+                (host.parent as? ViewGroup)?.removeView(host)
+                host.destroy()
+            }
+            footerGlassStates.remove(footer)
             footerCapsuleRefs.remove(footer)
             restoreFooterCapsuleBackgrounds()
             applyDrawingStyle(footer)
@@ -672,7 +700,16 @@ object FloatingChatFooter : ClickableFeature(), IResolveDex {
                 )
             }
         }
-        refreshFooterCapsules(footer, decoration, refs)
+        val glassHost = footerGlassHosts.getOrPut(footer) {
+            ChatGlassHost(footer.context, zeroMeasure = true).also { view ->
+                footer.addView(
+                    view,
+                    0,
+                    RelativeLayout.LayoutParams(0, 0),
+                )
+            }
+        }
+        refreshFooterCapsules(footer, decoration, glassHost, refs)
     }
 
     private fun saveFooterVisual(view: View): SavedFooterVisual =
@@ -911,15 +948,17 @@ object FloatingChatFooter : ClickableFeature(), IResolveDex {
     private fun refreshFooterCapsules(footer: ChatFooter) {
         if (footerLayoutStyle != FooterLayoutStyle.SEPARATED) return
         val decoration = footerDecorations[footer] ?: return
+        val glassHost = footerGlassHosts[footer] ?: return
         val refs = footerCapsuleRefs[footer]
             ?.takeIf { it.inputRowBar?.isAttachedToWindow == true }
             ?: FooterCapsuleResolver.resolve(footer).also { footerCapsuleRefs[footer] = it }
-        refreshFooterCapsules(footer, decoration, refs)
+        refreshFooterCapsules(footer, decoration, glassHost, refs)
     }
 
     private fun refreshFooterCapsules(
         footer: ChatFooter,
         decoration: FooterCapsuleDecorationView,
+        glassHost: ChatGlassHost,
         refs: FooterCapsuleRefs,
     ) {
         val density = footer.resources.displayMetrics.density
@@ -927,13 +966,58 @@ object FloatingChatFooter : ClickableFeature(), IResolveDex {
         val elevationPx = elevationDp * density
         val shadowPadding = decoration.shadowPadding(elevationPx)
         decoration.layoutFor(footer, shadowPadding)
-        decoration.update(
-            next = FooterCapsuleLayout.compute(refs, cornerRadiusDp, movePanelAbove, density),
-            offset = shadowPadding.toFloat(),
-            elevationPx = elevationPx,
-            density = density,
-            darkMode = footer.context.isDarkMode,
-        )
+        glassHost.layoutFor(footer, shadowPadding)
+        val capsules = FooterCapsuleLayout.compute(refs, cornerRadiusDp, movePanelAbove, density)
+        val darkMode = footer.context.isDarkMode
+        val glassConfig = currentGlassConfig()
+        val useGlass = glassConfig.enabled && Build.VERSION.SDK_INT >= 33
+        decoration.visibility = if (useGlass) View.GONE else View.VISIBLE
+        if (useGlass) {
+            val (sourceView, scrollTrackView) = footer.findAncestorChattingUILayout()
+                ?.let(::findChatGlassSources) ?: (null to null)
+            val shadowScale = elevationDp.coerceIn(0, 16) / 4f
+            val glassCapsules = capsules.map { capsule ->
+                ChatGlassCapsule(
+                    (capsule.rect.left + shadowPadding).roundToInt(),
+                    (capsule.rect.top + shadowPadding).roundToInt(),
+                    (capsule.rect.right + shadowPadding).roundToInt(),
+                    (capsule.rect.bottom + shadowPadding).roundToInt(),
+                    capsule.cornerRadiusPx,
+                )
+            }
+            val nextGlassState = ChatGlassRenderState(
+                capsules = glassCapsules,
+                config = glassConfig,
+                shadow = if (elevationDp > 0) {
+                    ChatGlassShadow(
+                        radiusDp = elevationDp * 2f,
+                        alphaLight = (0.09f * shadowScale).coerceAtMost(0.36f),
+                        alphaDark = (0.30f * shadowScale).coerceAtMost(0.60f),
+                    )
+                } else {
+                    ChatGlassShadow(radiusDp = 0f, alphaLight = 0f, alphaDark = 0f)
+                },
+                band = ChatBackdropBand.BOTTOM,
+                sourceView = sourceView,
+                scrollTrackView = scrollTrackView,
+                fillColorArgb = if (darkMode) 0xFF242424.toInt() else 0xFFF7F7F7.toInt(),
+                isDark = darkMode,
+            )
+            if (footerGlassStates[footer] != nextGlassState) {
+                footerGlassStates[footer] = nextGlassState
+                glassHost.render(nextGlassState)
+            }
+        } else {
+            footerGlassStates.remove(footer)
+            glassHost.render(ChatGlassRenderState())
+            decoration.update(
+                next = capsules,
+                offset = shadowPadding.toFloat(),
+                elevationPx = elevationPx,
+                density = density,
+                darkMode = darkMode,
+            )
+        }
     }
 
     /** 设置 outline / 圆角裁剪 / 阴影 / 暗色浮层 —— 全是不依赖 LayoutParams 的绘制属性, 可重复调用。 */
@@ -1386,6 +1470,12 @@ object FloatingChatFooter : ClickableFeature(), IResolveDex {
             (decoration.parent as? ViewGroup)?.removeView(decoration)
         }
         footerDecorations.clear()
+        footerGlassHosts.values.toList().forEach { host ->
+            (host.parent as? ViewGroup)?.removeView(host)
+            host.destroy()
+        }
+        footerGlassHosts.clear()
+        footerGlassStates.clear()
         footerCapsuleRefs.clear()
         activeFooters.clear()
         restoreFooterCapsuleBackgrounds()
@@ -1399,6 +1489,12 @@ object FloatingChatFooter : ClickableFeature(), IResolveDex {
             var gap by remember { mutableIntStateOf(bottomGapDp) }
             var elev by remember { mutableIntStateOf(elevationDp) }
             var panelAbove by remember { mutableStateOf(movePanelAbove) }
+            var glassOn by remember { mutableStateOf(glassEnabled) }
+            var blur by remember { mutableIntStateOf(glassBlurRadius) }
+            var refraction by remember { mutableIntStateOf(glassRefraction) }
+            var alpha by remember { mutableIntStateOf(glassAlpha) }
+            var dispersion by remember { mutableStateOf(glassDispersion) }
+            val glassSupported = Build.VERSION.SDK_INT >= 33
 
             AlertDialogContent(
                 title = { Text(stringResource(R.string.chat_floating_footer_title)) },
@@ -1504,6 +1600,104 @@ object FloatingChatFooter : ClickableFeature(), IResolveDex {
                                     onValueChange = {
                                         elev = it
                                         elevationDp = it
+                                        activeFooters.keys.toList().forEach(::refreshFooterCapsules)
+                                    },
+                                )
+                            }
+                        }
+                        item(
+                            key = "glass_enabled",
+                            animatedVisibility = footerStyle == FooterLayoutStyle.SEPARATED && glassSupported,
+                        ) {
+                            BaseItemContainer {
+                                SwitchWidget(
+                                    iconPlaceholder = false,
+                                    title = stringResource(R.string.chat_floating_glass_enabled_label),
+                                    checked = glassOn,
+                                    onCheckedChange = {
+                                        glassOn = it
+                                        glassEnabled = it
+                                        activeFooters.keys.toList().forEach(::refreshFooterCapsules)
+                                    },
+                                )
+                            }
+                        }
+                        item(
+                            key = "glass_blur",
+                            animatedVisibility = footerStyle == FooterLayoutStyle.SEPARATED &&
+                                glassSupported && glassOn,
+                        ) {
+                            BaseItemContainer {
+                                IntNumberPickerWidget(
+                                    title = stringResource(R.string.chat_floating_glass_blur, blur),
+                                    value = blur,
+                                    startInt = 0,
+                                    endInt = 40,
+                                    stepSize = 1,
+                                    onValueChange = {
+                                        blur = it
+                                        glassBlurRadius = it
+                                        activeFooters.keys.toList().forEach(::refreshFooterCapsules)
+                                    },
+                                )
+                            }
+                        }
+                        item(
+                            key = "glass_refraction",
+                            animatedVisibility = footerStyle == FooterLayoutStyle.SEPARATED &&
+                                glassSupported && glassOn,
+                        ) {
+                            BaseItemContainer {
+                                IntNumberPickerWidget(
+                                    title = stringResource(R.string.chat_floating_glass_refraction, refraction),
+                                    value = refraction,
+                                    startInt = 0,
+                                    endInt = 36,
+                                    stepSize = 1,
+                                    onValueChange = {
+                                        refraction = it
+                                        glassRefraction = it
+                                        activeFooters.keys.toList().forEach(::refreshFooterCapsules)
+                                    },
+                                )
+                            }
+                        }
+                        item(
+                            key = "glass_alpha",
+                            animatedVisibility = footerStyle == FooterLayoutStyle.SEPARATED && glassSupported,
+                        ) {
+                            BaseItemContainer {
+                                IntNumberPickerWidget(
+                                    title = stringResource(
+                                        if (glassOn) R.string.chat_floating_glass_surface_alpha
+                                        else R.string.chat_floating_glass_background_alpha,
+                                        alpha,
+                                    ),
+                                    value = alpha,
+                                    startInt = 0,
+                                    endInt = 100,
+                                    stepSize = 1,
+                                    onValueChange = {
+                                        alpha = it
+                                        glassAlpha = it
+                                        activeFooters.keys.toList().forEach(::refreshFooterCapsules)
+                                    },
+                                )
+                            }
+                        }
+                        item(
+                            key = "glass_dispersion",
+                            animatedVisibility = footerStyle == FooterLayoutStyle.SEPARATED &&
+                                glassSupported && glassOn,
+                        ) {
+                            BaseItemContainer {
+                                SwitchWidget(
+                                    iconPlaceholder = false,
+                                    title = stringResource(R.string.chat_floating_glass_dispersion_label),
+                                    checked = dispersion,
+                                    onCheckedChange = {
+                                        dispersion = it
+                                        glassDispersion = it
                                         activeFooters.keys.toList().forEach(::refreshFooterCapsules)
                                     },
                                 )

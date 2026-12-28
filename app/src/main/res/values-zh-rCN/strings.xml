@@ -2779,6 +2779,12 @@
     <string name="chat_floating_top_gap_label">顶部间距</string>
     <string name="chat_floating_card_gap_label">下方卡片间距</string>
     <string name="chat_floating_elevation_label">阴影强度</string>
+    <string name="chat_floating_glass_enabled_label">液态玻璃</string>
+    <string name="chat_floating_glass_blur">模糊强度：%1$d dp</string>
+    <string name="chat_floating_glass_refraction">边缘折射：%1$d dp</string>
+    <string name="chat_floating_glass_surface_alpha">表面不透明度：%1$d%%</string>
+    <string name="chat_floating_glass_background_alpha">背景不透明度：%1$d%%</string>
+    <string name="chat_floating_glass_dispersion_label">边缘色散</string>
     <string name="chat_floating_footer_title">悬浮输入框</string>
     <string name="chat_floating_footer_style_label">输入框样式</string>
     <string name="chat_floating_footer_style_integrated">一体式</string>

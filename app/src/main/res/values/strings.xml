@@ -2820,6 +2820,12 @@
     <string name="chat_floating_top_gap_label">Top spacing</string>
     <string name="chat_floating_card_gap_label">Spacing below cards</string>
     <string name="chat_floating_elevation_label">Shadow strength</string>
+    <string name="chat_floating_glass_enabled_label">Liquid glass</string>
+    <string name="chat_floating_glass_blur">Blur strength: %1$d dp</string>
+    <string name="chat_floating_glass_refraction">Edge refraction: %1$d dp</string>
+    <string name="chat_floating_glass_surface_alpha">Surface opacity: %1$d%%</string>
+    <string name="chat_floating_glass_background_alpha">Background opacity: %1$d%%</string>
+    <string name="chat_floating_glass_dispersion_label">Edge dispersion</string>
     <string name="chat_floating_footer_title">Floating input bar</string>
     <string name="chat_floating_footer_style_label">Input bar style</string>
     <string name="chat_floating_footer_style_integrated">Integrated</string>
