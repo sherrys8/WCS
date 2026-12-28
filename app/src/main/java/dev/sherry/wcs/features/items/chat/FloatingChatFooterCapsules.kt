@@ -23,14 +23,19 @@ import kotlin.math.roundToInt
 internal data class FooterCapsuleRefs(
     val footer: ViewGroup,
     val rootContainer: ViewGroup?,
+    val topAreaView: View?,
     val mainFooterContainer: ViewGroup?,
+    val inputRowContainer: ViewGroup?,
     val inputRowBar: LinearLayout?,
+    val centerSlot: View?,
     val inputEditPill: ViewGroup?,
+    val inputEditText: View?,
     val voiceRecordButton: Button?,
     val voiceButton: View?,
     val emojiButton: View?,
     val plusButton: View?,
     val sendButton: Button?,
+    val bottomSpacer: View?,
     val chatFooterBottom: ViewGroup?,
 )
 
@@ -51,8 +56,8 @@ internal object FooterCapsuleResolver {
             it.javaClass.name.endsWith("MaxHeightScrollView")
         } as? ViewGroup
         val inputEditText = maxHeightScroll?.let { scroll ->
-            descendantsOf(scroll).firstOrNull { it is EditText }
-                ?: descendantsOf(scroll).firstOrNull { it.javaClass.name.contains("MMFlexEditText") }
+            descendantsOf(scroll).firstOrNull { it.javaClass.name.contains("MMFlexEditText") }
+                ?: descendantsOf(scroll).firstOrNull { it is EditText }
         }
         val inputEditPill = inputEditText?.parent as? ViewGroup
         val inputRowBar = maxHeightScroll?.let(::findInputRowBar)
@@ -63,7 +68,15 @@ internal object FooterCapsuleResolver {
         } else {
             (inputRowContainer?.parent as? ViewGroup) ?: rawPanelParent
         }
+        val topAreaView = if (rootContainer != null && mainFooterContainer != null) {
+            (0 until rootContainer.childCount)
+                .map(rootContainer::getChildAt)
+                .firstOrNull { it !== mainFooterContainer && it.top <= mainFooterContainer.top }
+        } else {
+            null
+        }
 
+        var centerSlot: View? = null
         var voiceRecordButton: Button? = null
         var voiceButton: View? = null
         var emojiButton: View? = null
@@ -75,15 +88,15 @@ internal object FooterCapsuleResolver {
             val emojiChild = inputRowBar.getChildAt(childCount - 2)
             val lastChild = inputRowBar.getChildAt(childCount - 1)
 
-            voiceButton = firstDescendant(leftChild) { it is ImageButton && it.isVisible }
+            voiceButton = firstDescendant(leftChild) { it is ImageButton && it.isShown }
                 ?: firstDescendant(leftChild) { it is ImageButton }
-            emojiButton = firstDescendant(emojiChild) { it is ImageButton && it.isVisible }
+            emojiButton = firstDescendant(emojiChild) { it is ImageButton && it.isShown }
                 ?: firstDescendant(emojiChild) { it is ImageButton }
-            plusButton = firstDescendant(lastChild) { it is ImageButton && it.isVisible }
+            plusButton = firstDescendant(lastChild) { it is ImageButton && it.isShown }
                 ?: firstDescendant(lastChild) { it is ImageButton }
             sendButton = firstDescendant(lastChild) { it is Button } as? Button
 
-            val centerSlot = (0 until childCount)
+            centerSlot = (0 until childCount)
                 .map(inputRowBar::getChildAt)
                 .firstOrNull { isDescendantOrSelf(it, maxHeightScroll) }
             voiceRecordButton = (0 until childCount - 1)
@@ -99,17 +112,36 @@ internal object FooterCapsuleResolver {
                 .firstOrNull()
         }
 
+        val bottomSpacer = mainFooterContainer?.let { container ->
+            val panelIndex = container.indexOfChild(chatFooterBottom)
+            val panelBefore = if (panelIndex > 0) {
+                (panelIndex - 1 downTo 0).asSequence()
+                    .map(container::getChildAt)
+                    .firstOrNull(::isBottomSpacerCandidate)
+            } else {
+                null
+            }
+            panelBefore ?: (container.childCount - 1 downTo 0).asSequence()
+                .map(container::getChildAt)
+                .firstOrNull { it !== inputRowContainer && it !== footer && isBottomSpacerCandidate(it) }
+        }
+
         return FooterCapsuleRefs(
             footer = footer,
             rootContainer = rootContainer,
+            topAreaView = topAreaView,
             mainFooterContainer = mainFooterContainer,
+            inputRowContainer = inputRowContainer,
             inputRowBar = inputRowBar,
+            centerSlot = centerSlot,
             inputEditPill = inputEditPill,
+            inputEditText = inputEditText,
             voiceRecordButton = voiceRecordButton,
             voiceButton = voiceButton,
             emojiButton = emojiButton,
             plusButton = plusButton,
             sendButton = sendButton,
+            bottomSpacer = bottomSpacer,
             chatFooterBottom = chatFooterBottom,
         )
     }
@@ -133,6 +165,9 @@ internal object FooterCapsuleResolver {
         }
         return null
     }
+
+    private fun isBottomSpacerCandidate(view: View): Boolean =
+        view !is ViewGroup && view.height <= 24 && view.width >= 24
 
     private fun descendantsOf(view: View): List<View> {
         val result = ArrayList<View>()
@@ -198,7 +233,7 @@ internal object FooterCapsuleLayout {
             return RectF(left, top, left + view.width, top + view.height)
         }
         fun visible(view: View?): View? =
-            view?.takeIf { it.isVisible && it.width > 0 && it.height > 0 }
+            view?.takeIf { it.isShown && it.visibility == View.VISIBLE && it.width > 0 && it.height > 0 }
 
         val voiceBtn = visible(refs.voiceButton)
         val emojiBtn = visible(refs.emojiButton)
@@ -281,7 +316,13 @@ internal object FooterCapsuleLayout {
                 left = maxOf(right - pillHeight, 0f)
             }
             if (rightEnd > 0f && left < rightEnd + gapPx) {
-                left = rightEnd + gapPx
+                val overlap = rightEnd + gapPx - left
+                val shiftRight = minOf(overlap, (width - right).coerceAtLeast(0f))
+                left += shiftRight
+                right += shiftRight
+                if (left < rightEnd + gapPx) {
+                    left = rightEnd + gapPx
+                }
             }
             if (right > left + 20f * density) {
                 result.add(FooterCapsule(RectF(left, pillTop, right, rowBottom), pillCorner))
@@ -295,7 +336,11 @@ internal object FooterCapsuleLayout {
             } else {
                 0f
             }
-            val maxRight = minOf(rightEnd.takeIf { it > 0f } ?: width, sendLeft) - gapPx
+            val maxRight = when {
+                rightEnd > 0f -> rightEnd - gapPx
+                sendLeft < width -> sendLeft - gapPx
+                else -> width
+            }
             val left = maxOf(centerRect.left, minLeft)
             val right = minOf(centerRect.right, maxRight)
             if (right > left + 24f * density) {
@@ -311,7 +356,7 @@ internal object FooterCapsuleLayout {
         }
 
         if (panelAbove) {
-            refs.chatFooterBottom?.takeIf { it.isVisible && it.height > 0 }?.let { panel ->
+            refs.chatFooterBottom?.takeIf { it.isShown && it.visibility == View.VISIBLE && it.height > 0 }?.let { panel ->
                 val pr = boundsOf(panel)
                 val pTop = maxOf(pr.top, 0f)
                 val pBottom = minOf(pr.bottom - gapPx, height)

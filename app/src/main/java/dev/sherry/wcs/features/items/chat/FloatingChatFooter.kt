@@ -7,8 +7,14 @@ import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.Paint
 import android.graphics.Rect
+import android.content.res.ColorStateList
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.DrawableWrapper
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.NinePatchDrawable
+import android.widget.Button
+import android.widget.ImageView
 import android.os.Build
 import android.view.Gravity
 import android.view.View
@@ -69,6 +75,9 @@ import dev.sherry.wcs.utils.android.constructor
 import dev.sherry.wcs.utils.android.isDarkMode
 import java.lang.reflect.Modifier as ReflectModifier
 import java.util.WeakHashMap
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
 
 object FloatingChatFooter : ClickableFeature(), IResolveDex {
 
@@ -191,9 +200,22 @@ object FloatingChatFooter : ClickableFeature(), IResolveDex {
     private var bottomGapDp by prefOption("floating_chat_footer_bottom_gap", DEFAULT_BOTTOM_GAP)
     private var elevationDp by prefOption("floating_chat_footer_elevation", DEFAULT_ELEVATION)
 
-    /** 分体胶囊模式下被透明化的原生背景, 切回一体式或关闭特性时还原。 */
-    private val originalCapsuleBackgrounds = WeakHashMap<View, Drawable?>()
+    /** 分体胶囊模式下被修改的原生背景/内边距/外边距等, 切回一体式或关闭特性时还原。 */
+    private data class SavedFooterVisual(
+        val background: Drawable?,
+        val paddingLeft: Int,
+        val paddingTop: Int,
+        val paddingRight: Int,
+        val paddingBottom: Int,
+    )
+
+    private val originalFooterVisuals = WeakHashMap<View, SavedFooterVisual>()
+    private val originalFooterForegrounds = WeakHashMap<View, Drawable?>()
+    private val originalFooterMaskVisibilities = WeakHashMap<View, Int>()
+    private val originalFooterMargins = WeakHashMap<View, IntArray>()
     private val originalFooterClipChildren = WeakHashMap<ViewGroup, Boolean>()
+    private val originalFooterClipToPadding = WeakHashMap<ViewGroup, Boolean>()
+    private val originalFooterTextColors = WeakHashMap<Button, ColorStateList>()
     private val footerDecorations = WeakHashMap<View, FooterCapsuleDecorationView>()
     private val footerCapsuleRefs = WeakHashMap<View, FooterCapsuleRefs>()
     private val activeFooters = WeakHashMap<ChatFooter, Boolean>()
@@ -637,33 +659,9 @@ object FloatingChatFooter : ClickableFeature(), IResolveDex {
      */
     private fun applySeparatedFooterStyle(footer: ChatFooter) {
         val refs = FooterCapsuleResolver.resolve(footer).also { footerCapsuleRefs[footer] = it }
-        val targets = listOfNotNull(
-            footer,
-            refs.rootContainer,
-            refs.mainFooterContainer,
-            refs.inputRowBar?.parent as? View,
-            refs.inputRowBar,
-            refs.inputEditPill,
-            refs.voiceRecordButton,
-            refs.sendButton,
-        ).distinct()
-        targets.forEach { view ->
-            if (!originalCapsuleBackgrounds.containsKey(view)) {
-                originalCapsuleBackgrounds[view] = view.background
-            }
-            val background = view.background
-            if (background !is ColorDrawable || background.color != Color.TRANSPARENT) {
-                view.background = ColorDrawable(Color.TRANSPARENT)
-            }
-        }
         footer.outlineProvider = null
         footer.clipToOutline = false
         footer.elevation = 0f
-        val footerGroup = footer as ViewGroup
-        if (!originalFooterClipChildren.containsKey(footerGroup)) {
-            originalFooterClipChildren[footerGroup] = footerGroup.clipChildren
-        }
-        footer.clipChildren = false
 
         val decoration = footerDecorations.getOrPut(footer) {
             FooterCapsuleDecorationView(footer.context).also { view ->
@@ -677,18 +675,231 @@ object FloatingChatFooter : ClickableFeature(), IResolveDex {
         refreshFooterCapsules(footer, decoration, refs)
     }
 
-    private fun restoreFooterCapsuleBackgrounds() {
-        originalCapsuleBackgrounds.entries.toList().forEach { (view, original) ->
-            val current = view.background
-            if (current is ColorDrawable && current.color == Color.TRANSPARENT) {
-                view.background = original
+    private fun saveFooterVisual(view: View): SavedFooterVisual =
+        originalFooterVisuals.getOrPut(view) {
+            SavedFooterVisual(
+                view.background,
+                view.paddingLeft,
+                view.paddingTop,
+                view.paddingRight,
+                view.paddingBottom,
+            )
+        }
+
+    private fun makeFooterBackgroundTransparent(view: View) {
+        val bg = view.background ?: return
+        if (bg is ColorDrawable && bg.color == Color.TRANSPARENT) return
+        saveFooterVisual(view)
+        view.background = null
+    }
+
+    private fun saveFooterMargin(view: View, lp: ViewGroup.MarginLayoutParams): IntArray =
+        originalFooterMargins.getOrPut(view) {
+            intArrayOf(lp.leftMargin, lp.topMargin, lp.rightMargin, lp.bottomMargin)
+        }
+
+    private fun disableFooterClip(group: ViewGroup) {
+        if (!originalFooterClipChildren.containsKey(group)) {
+            originalFooterClipChildren[group] = group.clipChildren
+        }
+        if (!originalFooterClipToPadding.containsKey(group)) {
+            originalFooterClipToPadding[group] = group.clipToPadding
+        }
+        if (group.clipChildren) group.clipChildren = false
+        if (group.clipToPadding) group.clipToPadding = false
+    }
+
+    private fun isDecorativeFooterDrawable(drawable: Drawable?, depth: Int = 0): Boolean {
+        if (drawable == null || depth > 4) return false
+        if (drawable is ColorDrawable && drawable.color == Color.TRANSPARENT) return false
+        if (drawable is ColorDrawable || drawable is GradientDrawable || drawable is NinePatchDrawable) {
+            return true
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && drawable is DrawableWrapper) {
+            return isDecorativeFooterDrawable(drawable.drawable, depth + 1)
+        }
+        return false
+    }
+
+    private fun applyGlassSendButtonStyle(button: Button, darkMode: Boolean) {
+        if (!originalFooterTextColors.containsKey(button)) {
+            originalFooterTextColors[button] = button.textColors
+        }
+        val desired = if (darkMode) 0xF2F2F7 else 0x191919
+        if (button.currentTextColor != desired) button.setTextColor(desired)
+    }
+
+    /**
+     * 对齐 Hchat 的原生控件适配: 深度清掉输入行背景与装饰遮罩、放开裁剪、统一输入行与
+     * 胶囊内边距、并把发送键文字颜色改为适配玻璃的深色/浅色。每帧幂等调用, 微信重设背景后
+     * 也能立刻纠正; 所有改动均登记在 originalFooter* 表中供还原。
+     */
+    private fun applySeparatedFooterVisualMutations(
+        footer: ChatFooter,
+        refs: FooterCapsuleRefs,
+    ) {
+        val density = footer.resources.displayMetrics.density
+        val darkMode = footer.context.isDarkMode
+        disableFooterClip(footer)
+        refs.rootContainer?.let(::disableFooterClip)
+        refs.mainFooterContainer?.let(::disableFooterClip)
+        refs.inputRowContainer?.let(::disableFooterClip)
+        refs.inputRowBar?.let(::disableFooterClip)
+
+        makeFooterBackgroundTransparent(footer)
+        refs.topAreaView?.let(::makeFooterBackgroundTransparent)
+        refs.rootContainer?.let(::makeFooterBackgroundTransparent)
+        refs.mainFooterContainer?.let(::makeFooterBackgroundTransparent)
+        refs.inputRowContainer?.let(::makeFooterBackgroundTransparent)
+        refs.inputEditPill?.let(::makeFooterBackgroundTransparent)
+        refs.voiceRecordButton?.let(::makeFooterBackgroundTransparent)
+        refs.sendButton?.let { button ->
+            makeFooterBackgroundTransparent(button)
+            applyGlassSendButtonStyle(button, darkMode)
+        }
+
+        val rowBar = refs.inputRowBar
+        if (rowBar != null) {
+            fun walk(view: View, insideCenter: Boolean) {
+                val inCenter = insideCenter || view === refs.centerSlot
+                makeFooterBackgroundTransparent(view)
+                if (view is Button && view === refs.sendButton) {
+                    applyGlassSendButtonStyle(view, darkMode)
+                }
+                if (inCenter) {
+                    val fg = view.foreground
+                    if (fg != null && isDecorativeFooterDrawable(fg)) {
+                        if (!originalFooterForegrounds.containsKey(view)) {
+                            originalFooterForegrounds[view] = fg
+                        }
+                        view.foreground = null
+                    }
+                    if (view is ImageView && view.visibility == View.VISIBLE &&
+                        isDecorativeFooterDrawable(view.drawable)
+                    ) {
+                        if (!originalFooterMaskVisibilities.containsKey(view)) {
+                            originalFooterMaskVisibilities[view] = view.visibility
+                        }
+                        view.visibility = View.INVISIBLE
+                    }
+                }
+                if (view is ViewGroup) {
+                    for (index in 0 until view.childCount) walk(view.getChildAt(index), inCenter)
+                }
+            }
+            for (index in 0 until rowBar.childCount) walk(rowBar.getChildAt(index), false)
+
+            val savedRow = saveFooterVisual(rowBar)
+            val extraSideDp = if (movePanelAbove) 4 else maxOf(4, sideMarginDp - 2)
+            val extraSidePx = (extraSideDp * density).roundToInt()
+            val desiredLeft = savedRow.paddingLeft + extraSidePx
+            val desiredRight = savedRow.paddingRight + extraSidePx
+            if (rowBar.paddingLeft != desiredLeft || rowBar.paddingRight != desiredRight ||
+                rowBar.paddingTop != savedRow.paddingTop || rowBar.paddingBottom != savedRow.paddingBottom
+            ) {
+                rowBar.setPadding(desiredLeft, savedRow.paddingTop, desiredRight, savedRow.paddingBottom)
             }
         }
-        originalCapsuleBackgrounds.clear()
+
+        val inputPadPx = (12f * density).roundToInt()
+        val inputPill = refs.inputEditPill
+        val inputEdit = refs.inputEditText
+        if (inputPill != null) {
+            val savedPill = saveFooterVisual(inputPill)
+            if (inputPill.paddingLeft != inputPadPx || inputPill.paddingRight != inputPadPx ||
+                inputPill.paddingTop != savedPill.paddingTop || inputPill.paddingBottom != savedPill.paddingBottom
+            ) {
+                inputPill.setPadding(inputPadPx, savedPill.paddingTop, inputPadPx, savedPill.paddingBottom)
+            }
+            if (inputEdit != null && inputEdit !== inputPill) {
+                var current: View? = inputEdit
+                var hops = 0
+                while (current != null && current !== inputPill && hops < 4) {
+                    val savedInner = saveFooterVisual(current)
+                    if (current.paddingLeft != 0 || current.paddingRight != 0 ||
+                        current.paddingTop != savedInner.paddingTop ||
+                        current.paddingBottom != savedInner.paddingBottom
+                    ) {
+                        current.setPadding(0, savedInner.paddingTop, 0, savedInner.paddingBottom)
+                    }
+                    current = current.parent as? View
+                    hops++
+                }
+            }
+        } else if (inputEdit != null) {
+            val savedEdit = saveFooterVisual(inputEdit)
+            if (inputEdit.paddingLeft != inputPadPx || inputEdit.paddingRight != inputPadPx ||
+                inputEdit.paddingTop != savedEdit.paddingTop || inputEdit.paddingBottom != savedEdit.paddingBottom
+            ) {
+                inputEdit.setPadding(inputPadPx, savedEdit.paddingTop, inputPadPx, savedEdit.paddingBottom)
+            }
+        }
+
+        refs.voiceRecordButton?.let { btn ->
+            val saved = saveFooterVisual(btn)
+            val minHPad = (12f * density).roundToInt()
+            val desiredLeft = maxOf(saved.paddingLeft, minHPad)
+            val desiredRight = maxOf(saved.paddingRight, minHPad)
+            if (btn.paddingLeft != desiredLeft || btn.paddingRight != desiredRight ||
+                btn.paddingTop != saved.paddingTop || btn.paddingBottom != saved.paddingBottom
+            ) {
+                btn.setPadding(desiredLeft, saved.paddingTop, desiredRight, saved.paddingBottom)
+            }
+        }
+        val minGapPx = (6f * density).roundToInt()
+        refs.centerSlot?.let { slot ->
+            val lp = slot.layoutParams as? ViewGroup.MarginLayoutParams ?: return@let
+            val saved = saveFooterMargin(slot, lp)
+            val desiredLeft = maxOf(saved[0], minGapPx)
+            val desiredRight = maxOf(saved[2], minGapPx)
+            if (lp.leftMargin != desiredLeft || lp.rightMargin != desiredRight) {
+                lp.leftMargin = desiredLeft
+                lp.rightMargin = desiredRight
+                slot.layoutParams = lp
+            }
+        }
+        refs.voiceRecordButton?.takeIf { it.parent === refs.inputRowBar }?.let { btn ->
+            val lp = btn.layoutParams as? ViewGroup.MarginLayoutParams ?: return@let
+            val saved = saveFooterMargin(btn, lp)
+            val desiredLeft = maxOf(saved[0], minGapPx)
+            val desiredRight = maxOf(saved[2], minGapPx)
+            if (lp.leftMargin != desiredLeft || lp.rightMargin != desiredRight) {
+                lp.leftMargin = desiredLeft
+                lp.rightMargin = desiredRight
+                btn.layoutParams = lp
+            }
+        }
+    }
+
+    private fun restoreFooterCapsuleBackgrounds() {
+        originalFooterVisuals.entries.toList().forEach { (view, saved) ->
+            view.background = saved.background
+            view.setPadding(saved.paddingLeft, saved.paddingTop, saved.paddingRight, saved.paddingBottom)
+        }
+        originalFooterVisuals.clear()
+        originalFooterForegrounds.entries.toList().forEach { (view, fg) -> view.foreground = fg }
+        originalFooterForegrounds.clear()
+        originalFooterMaskVisibilities.entries.toList().forEach { (view, vis) -> view.visibility = vis }
+        originalFooterMaskVisibilities.clear()
+        originalFooterMargins.entries.toList().forEach { (view, saved) ->
+            val lp = view.layoutParams as? ViewGroup.MarginLayoutParams ?: return@forEach
+            lp.leftMargin = saved[0]
+            lp.topMargin = saved[1]
+            lp.rightMargin = saved[2]
+            lp.bottomMargin = saved[3]
+            view.layoutParams = lp
+        }
+        originalFooterMargins.clear()
         originalFooterClipChildren.entries.toList().forEach { (view, original) ->
             view.clipChildren = original
         }
         originalFooterClipChildren.clear()
+        originalFooterClipToPadding.entries.toList().forEach { (view, original) ->
+            view.clipToPadding = original
+        }
+        originalFooterClipToPadding.clear()
+        originalFooterTextColors.entries.toList().forEach { (view, colors) -> view.setTextColor(colors) }
+        originalFooterTextColors.clear()
     }
 
     private fun refreshFooterCapsules(footer: ChatFooter) {
@@ -706,6 +917,7 @@ object FloatingChatFooter : ClickableFeature(), IResolveDex {
         refs: FooterCapsuleRefs,
     ) {
         val density = footer.resources.displayMetrics.density
+        applySeparatedFooterVisualMutations(footer, refs)
         val elevationPx = elevationDp * density
         val shadowPadding = decoration.shadowPadding(elevationPx)
         decoration.layoutFor(footer, shadowPadding)
