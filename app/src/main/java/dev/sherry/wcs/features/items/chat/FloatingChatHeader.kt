@@ -89,7 +89,7 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex {
     private const val TAG = "FloatingChatHeader"
 
     private const val DEFAULT_CORNER_RADIUS = 24
-    private const val DEFAULT_SIDE_MARGIN = 12
+    private const val DEFAULT_SIDE_MARGIN = 8
     private const val DEFAULT_TOP_GAP = 4
     private const val DEFAULT_EXTRA_GAP = 8
     private const val DEFAULT_ELEVATION = 4
@@ -459,6 +459,7 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex {
         val clipStates: List<HeaderClipState>,
     ) {
         val layoutListeners = HashMap<View, View.OnLayoutChangeListener>()
+        val shiftedTranslations = HashMap<View, Float>()
         val menuActionViews = HashSet<View>()
         lateinit var attachListener: View.OnAttachStateChangeListener
         lateinit var menuAttachListener: View.OnAttachStateChangeListener
@@ -1327,7 +1328,9 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex {
             return RectF(end - diameter, pillTop, end, pillBottom)
         }
 
-        // 左侧: 无未读时是紧凑正圆返回键; 有未读时把数字并进同一胶囊, 向右拉宽成椭圆。
+        // 左右胶囊贴边对称, 并把原生返回键 / 菜单按钮一起平移到胶囊中心
+        // (与 Hchat 一致: 两侧靠边后中间走廊才能完整容纳长群名、群徽章与静音图标)
+        restoreShiftedTranslations(state)
         val leftContent = measureVisibleContentBounds(state.left, state.root)
             ?: boundsInHeaderRoot(state.left, state.root)
         val backIcon = state.left.allViews.firstOrNull { it is ImageView && it.isVisible && it.width > 0 }
@@ -1338,33 +1341,46 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex {
         val badgeBounds = badgeText?.let {
             measureVisibleContentBounds(it, state.root) ?: boundsInHeaderRoot(it, state.root)
         }
+
+        val leftTargetCenter = edgeInsetPx + buttonDiameter / 2f
+        val rightTargetCenter = rootWidth - edgeInsetPx - buttonDiameter / 2f
+        val leftShift = leftTargetCenter - backBounds.centerX()
+        shiftHeaderView(state.left, leftShift, state)
+        backBounds.offset(leftShift, 0f)
+        badgeBounds?.offset(leftShift, 0f)
+
         val leftCard = if (badgeBounds != null &&
             badgeBounds.left >= backBounds.right - 4f * density
         ) {
-            val leftPad = 8f * density
-            val rightPad = 10f * density
-            val contentStart = backBounds.left - leftPad
-            val contentEnd = badgeBounds.right + rightPad
-            val width = maxOf(buttonDiameter, contentEnd - contentStart)
-            val start = (contentStart + contentEnd - width) / 2f
-            val leftStart = start.coerceAtLeast(edgeInsetPx)
-            val leftEnd = (leftStart + width).coerceAtMost(rootWidth - edgeInsetPx)
-            RectF(leftStart, pillTop, leftEnd, pillBottom)
+            val capsuleLeft = backBounds.centerX() - buttonDiameter / 2f
+            val capsuleRight = maxOf(
+                backBounds.centerX() + buttonDiameter / 2f,
+                badgeBounds.right + 10f * density,
+            )
+            RectF(capsuleLeft, pillTop, capsuleRight, pillBottom)
         } else {
             circleCenteredAt(backBounds.centerX(), buttonDiameter)
         }
 
-        // 右侧: 每个可见菜单按钮各自一枚正圆, 不再把整个菜单容器并成一张宽胶囊。
+        // 右侧: 把菜单整体平移到贴边中心, 每个可见菜单按钮各画一枚正圆。
         val rightCards = ArrayList<RectF>(2)
         state.menuHost?.let { menuHost ->
+            val visibleBounds = ArrayList<RectF>()
             for (index in 0 until menuHost.childCount) {
                 val child = menuHost.getChildAt(index)
                 if (!isVisibleMenuAction(child)) continue
-                val bounds = measureVisibleContentBounds(child, state.root)
+                visibleBounds += measureVisibleContentBounds(child, state.root)
                     ?: boundsInHeaderRoot(child, state.root)
-                val circle = circleCenteredAt(bounds.centerX(), buttonDiameter)
-                if (rightCards.none { abs(it.centerX() - circle.centerX()) < buttonDiameter * 0.85f }) {
-                    rightCards.add(circle)
+            }
+            val rightCurrentCenter = visibleBounds.maxOfOrNull { it.centerX() }
+            if (rightCurrentCenter != null) {
+                val rightShift = rightTargetCenter - rightCurrentCenter
+                shiftHeaderView(menuHost, rightShift, state)
+                visibleBounds.forEach { bounds ->
+                    val circle = circleCenteredAt(bounds.centerX() + rightShift, buttonDiameter)
+                    if (rightCards.none { abs(it.centerX() - circle.centerX()) < buttonDiameter * 0.85f }) {
+                        rightCards.add(circle)
+                    }
                 }
             }
         }
@@ -1372,7 +1388,8 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex {
 
         val minLeft = (if (!leftCard.isEmpty) leftCard.right else edgeInsetPx) + gapPx
         val maxRight = (rightCards.minOfOrNull { it.left } ?: (rootWidth - edgeInsetPx)) - gapPx
-        val titleContent = measureVisibleContentBounds(state.title, state.root)
+        val titleContent = measureTitleCorridorBounds(state, minLeft, maxRight)
+            ?: measureVisibleContentBounds(state.title, state.root)
             ?: boundsInHeaderRoot(state.title, state.root)
         val titleStart = (titleContent.left - titlePad).coerceAtLeast(minLeft)
         val titleEnd = (titleContent.right + titlePad).coerceAtMost(maxRight)
@@ -1424,6 +1441,52 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex {
         }
         visit(view)
         return result.takeIf { found && !it.isEmpty }
+    }
+
+    /** 取标题走廊内所有可见叶子 (含群徽章 / 静音图标), 避免长标题的附属图标被挤出胶囊。 */
+    private fun measureTitleCorridorBounds(
+        state: SeparatedHeaderState,
+        minLeft: Float,
+        maxRight: Float,
+    ): RectF? {
+        val band = boundsInHeaderRoot(state.title, state.root)
+        val verticalSlop = 10f * state.root.resources.displayMetrics.density
+        fun isUnder(view: View, ancestor: View): Boolean {
+            var current: View? = view
+            while (current != null) {
+                if (current === ancestor) return true
+                current = current.parent as? View
+            }
+            return false
+        }
+        val result = RectF()
+        var found = false
+        state.root.allViews.forEach { view ->
+            if (!view.isVisible || view.width <= 0 || view.height <= 0) return@forEach
+            if (isUnder(view, state.decorationLayer)) return@forEach
+            val children = (view as? ViewGroup)?.let { group ->
+                (0 until group.childCount).map(group::getChildAt)
+            }.orEmpty()
+            if (children.any { it.isVisible && it.width > 0 && it.height > 0 }) return@forEach
+            val bounds = boundsInHeaderRoot(view, state.root)
+            if (bounds.bottom < band.top - verticalSlop || bounds.top > band.bottom + verticalSlop) {
+                return@forEach
+            }
+            if (bounds.right <= minLeft || bounds.left >= maxRight) return@forEach
+            if (found) result.union(bounds) else result.set(bounds)
+            found = true
+        }
+        return result.takeIf { found && !it.isEmpty }
+    }
+
+    private fun restoreShiftedTranslations(state: SeparatedHeaderState) {
+        state.shiftedTranslations.forEach { (view, original) -> view.translationX = original }
+    }
+
+    private fun shiftHeaderView(view: View, dx: Float, state: SeparatedHeaderState) {
+        if (abs(dx) < 0.5f) return
+        val original = state.shiftedTranslations.getOrPut(view) { view.translationX }
+        view.translationX = original + dx
     }
 
     private fun syncSeparatedHeaderObservers(state: SeparatedHeaderState) {
@@ -1527,6 +1590,8 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex {
             state.root.removeView(state.decorationLayer)
         }
         if (restoreVisuals) {
+            restoreShiftedTranslations(state)
+            state.shiftedTranslations.clear()
             state.visualStates.forEach { original ->
                 original.view.background = original.background
                 original.view.outlineProvider = original.outlineProvider
