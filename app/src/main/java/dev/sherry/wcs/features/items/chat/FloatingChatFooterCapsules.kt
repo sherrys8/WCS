@@ -46,15 +46,18 @@ internal object FooterCapsuleResolver {
         val chatFooterBottom = descendants.firstOrNull {
             it.javaClass.name.endsWith("ChatFooterBottom")
         } as? ViewGroup
+        val maxHeightScroll = descendants.firstOrNull {
+            it.javaClass.name.endsWith("MaxHeightScrollView")
+        } as? ViewGroup
+        // 面板被搬到 footer 根目录后, chatFooterBottom 本身也是 footer 的直接子 View;
+        // 必须按输入行所在的容器定位 rootContainer, 否则会误选面板而漏清输入行的原生背景。
         val rootContainer = (0 until footer.childCount)
             .map(footer::getChildAt)
             .filterIsInstance<ViewGroup>()
             .firstOrNull { child ->
-                chatFooterBottom == null || isDescendantOrSelf(child, chatFooterBottom)
+                child !== chatFooterBottom &&
+                    (maxHeightScroll == null || isDescendantOrSelf(child, maxHeightScroll))
             }
-        val maxHeightScroll = descendants.firstOrNull {
-            it.javaClass.name.endsWith("MaxHeightScrollView")
-        } as? ViewGroup
         val inputEditText = maxHeightScroll?.let { scroll ->
             descendantsOf(scroll).firstOrNull { it.javaClass.name.contains("MMFlexEditText") }
                 ?: descendantsOf(scroll).firstOrNull { it is EditText }
@@ -399,22 +402,23 @@ internal class FooterCapsuleDecorationView(context: Context) : View(context) {
         (elevationPx * 1.5f + elevationPx * 0.5f + 2f).roundToInt().coerceAtLeast(1)
 
     /**
-     * 测量阶段必须报 0 尺寸：这张覆盖层只是画在输入控件下方，不能撑大 ChatFooter。
-     * 否则它的高度跟着 footer.height 增长，而 footerHeightExcludingPanel 又会把它计入
-     * 悬浮高度，形成每帧放大的正反馈（输入框持续上移）。
+     * 用 MATCH_PARENT 让父容器按 footer 尺寸布局本覆盖层; footerHeightExcludingPanel 已排除
+     * 它, 因此不会撑大悬浮高度。这里不能再报 0×0, 否则父容器每次 layout 都会把它压回 0,
+     * 三段胶囊永远画不出来。
      */
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        setMeasuredDimension(0, 0)
+        setMeasuredDimension(
+            getDefaultSize(0, widthMeasureSpec),
+            getDefaultSize(0, heightMeasureSpec),
+        )
     }
 
-    /** 布局完成后由宿主手动扩到 footer 全尺寸 + 阴影留白，不参与父容器的测量与排版。 */
-    fun layoutFor(footer: View, shadowPadding: Int) {
-        val left = -shadowPadding
-        val top = -shadowPadding
-        val right = footer.width + shadowPadding
-        val bottom = footer.height + shadowPadding
-        if (this.left != left || this.top != top || this.right != right || this.bottom != bottom) {
-            layout(left, top, right, bottom)
+    /** 覆盖层与 footer 同坐标系; 阴影超出部分由 footer.clipChildren = false 放行。 */
+    fun layoutFor(footer: View) {
+        val right = footer.width
+        val bottom = footer.height
+        if (this.left != 0 || this.top != 0 || this.right != right || this.bottom != bottom) {
+            layout(0, 0, right, bottom)
         }
     }
 

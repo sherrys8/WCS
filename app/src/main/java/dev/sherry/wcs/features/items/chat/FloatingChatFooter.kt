@@ -665,10 +665,15 @@ object FloatingChatFooter : ClickableFeature(), IResolveDex {
 
         val decoration = footerDecorations.getOrPut(footer) {
             FooterCapsuleDecorationView(footer.context).also { view ->
+                // MATCH_PARENT 让父容器给全尺寸; footerHeightExcludingPanel 已排除它,
+                // 不会形成高度正反馈。0×0 的 LayoutParams 会被父容器打回 0 而画不出胶囊。
                 footer.addView(
                     view,
                     0,
-                    RelativeLayout.LayoutParams(0, 0),
+                    RelativeLayout.LayoutParams(
+                        RelativeLayout.LayoutParams.MATCH_PARENT,
+                        RelativeLayout.LayoutParams.MATCH_PARENT,
+                    ),
                 )
             }
         }
@@ -746,17 +751,22 @@ object FloatingChatFooter : ClickableFeature(), IResolveDex {
         refs.inputRowContainer?.let(::disableFooterClip)
         refs.inputRowBar?.let(::disableFooterClip)
 
-        makeFooterBackgroundTransparent(footer)
-        refs.topAreaView?.let(::makeFooterBackgroundTransparent)
-        refs.rootContainer?.let(::makeFooterBackgroundTransparent)
-        refs.mainFooterContainer?.let(::makeFooterBackgroundTransparent)
-        refs.inputRowContainer?.let(::makeFooterBackgroundTransparent)
-        refs.inputEditPill?.let(::makeFooterBackgroundTransparent)
-        refs.voiceRecordButton?.let(::makeFooterBackgroundTransparent)
-        refs.sendButton?.let { button ->
-            makeFooterBackgroundTransparent(button)
-            applyGlassSendButtonStyle(button, darkMode)
+        // 深度清掉 footer 下所有原生背景 (含横贯输入行的浅灰底条), 否则它会盖住
+        // 底层的分体胶囊装饰层, 让三段看起来仍是一条整块底板。
+        fun clearNativeBackgrounds(view: View) {
+            makeFooterBackgroundTransparent(view)
+            if (view is ViewGroup) {
+                for (index in 0 until view.childCount) {
+                    clearNativeBackgrounds(view.getChildAt(index))
+                }
+            }
         }
+        for (index in 0 until footer.childCount) {
+            val child = footer.getChildAt(index)
+            if (child !is FooterCapsuleDecorationView) clearNativeBackgrounds(child)
+        }
+        makeFooterBackgroundTransparent(footer)
+        refs.sendButton?.let { applyGlassSendButtonStyle(it, darkMode) }
 
         val rowBar = refs.inputRowBar
         if (rowBar != null) {
@@ -919,11 +929,10 @@ object FloatingChatFooter : ClickableFeature(), IResolveDex {
         val density = footer.resources.displayMetrics.density
         applySeparatedFooterVisualMutations(footer, refs)
         val elevationPx = elevationDp * density
-        val shadowPadding = decoration.shadowPadding(elevationPx)
-        decoration.layoutFor(footer, shadowPadding)
+        decoration.layoutFor(footer)
         decoration.update(
             next = FooterCapsuleLayout.compute(refs, cornerRadiusDp, movePanelAbove, density),
-            offset = shadowPadding.toFloat(),
+            offset = 0f,
             elevationPx = elevationPx,
             density = density,
             darkMode = footer.context.isDarkMode,
