@@ -7,7 +7,6 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import androidx.compose.ui.graphics.Color as ComposeColor
 import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.Paint
@@ -65,7 +64,7 @@ import dev.sherry.wcs.features.items.chat.liquid.ChatGlassHost
 import dev.sherry.wcs.features.items.chat.liquid.ChatGlassRenderState
 import dev.sherry.wcs.features.items.chat.liquid.ChatGlassShadow
 import dev.sherry.wcs.features.items.chat.liquid.findChatGlassSources
-import dev.sherry.wcs.features.items.chat.liquid.resolveOpaqueChatBackgroundColor
+import dev.sherry.wcs.features.items.chat.liquid.resolveOpaqueChatBackgroundColorArgb
 import dev.sherry.wcs.preferences.WePrefs.Companion.prefOption
 import dev.sherry.wcs.ui.content.AlertDialogContent
 import dev.sherry.wcs.ui.content.TextButton
@@ -1530,15 +1529,11 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex {
                 band = ChatBackdropBand.TOP,
                 sourceView = sourceView,
                 scrollTrackView = scrollTrackView,
-                fillColorArgb = resolveOpaqueChatBackgroundColor(
+                fillColorArgb = resolveOpaqueChatBackgroundColorArgb(
                     state.layout,
                     isDark = state.root.context.isDarkMode,
-                    defaultColor = if (state.root.context.isDarkMode) {
-                        ComposeColor(0xFF111111)
-                    } else {
-                        ComposeColor(0xFFEDEDED)
-                    },
-                ).toArgb(),
+                    defaultArgb = if (state.root.context.isDarkMode) 0xFF111111.toInt() else 0xFFEDEDED.toInt(),
+                ),
                 isDark = state.root.context.isDarkMode,
                 refreshToken = state.glassRefreshToken,
             )

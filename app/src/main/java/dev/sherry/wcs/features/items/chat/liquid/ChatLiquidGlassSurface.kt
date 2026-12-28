@@ -290,6 +290,30 @@ internal fun Modifier.chatLiquidGlassBackground(
         .border(width = borderWidth, brush = rimBrush, shape = shape)
 }
 
+/** 与 [resolveOpaqueChatBackgroundColor] 同规则，直接返回 Int ARGB 供 View 层使用。 */
+internal fun resolveOpaqueChatBackgroundColorArgb(
+    start: View,
+    isDark: Boolean,
+    defaultArgb: Int
+): Int {
+    var current: View? = start
+    var depth = 0
+    while (current != null && depth < 4) {
+        val bg = current.background
+        if (bg is ColorDrawable && AndroidColor.alpha(bg.color) >= 240) {
+            val r = AndroidColor.red(bg.color) / 255f
+            val g = AndroidColor.green(bg.color) / 255f
+            val b = AndroidColor.blue(bg.color) / 255f
+            val lum = 0.2126f * r + 0.7152f * g + 0.0722f * b
+            val matchesTheme = if (isDark) lum <= 0.35f else lum >= 0.65f
+            if (matchesTheme) return bg.color
+        }
+        current = current.parent as? View
+        depth++
+    }
+    return defaultArgb
+}
+
 internal fun resolveOpaqueChatBackgroundColor(
     start: View,
     isDark: Boolean,

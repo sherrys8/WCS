@@ -3,7 +3,6 @@ package dev.sherry.wcs.features.items.chat
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
-import androidx.compose.ui.graphics.Color as ComposeColor
 import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.Paint
@@ -62,7 +61,7 @@ import dev.sherry.wcs.features.items.chat.liquid.ChatGlassHost
 import dev.sherry.wcs.features.items.chat.liquid.ChatGlassRenderState
 import dev.sherry.wcs.features.items.chat.liquid.ChatGlassShadow
 import dev.sherry.wcs.features.items.chat.liquid.findChatGlassSources
-import dev.sherry.wcs.features.items.chat.liquid.resolveOpaqueChatBackgroundColor
+import dev.sherry.wcs.features.items.chat.liquid.resolveOpaqueChatBackgroundColorArgb
 import dev.sherry.wcs.features.items.chat.FloatingChatFooter.PANEL_TOP_RESERVE_DP
 import dev.sherry.wcs.features.items.chat.FloatingChatFooter.maxPanelHeight
 import dev.sherry.wcs.features.items.chat.FloatingChatFooter.movePanelAbove
@@ -1004,11 +1003,11 @@ object FloatingChatFooter : ClickableFeature(), IResolveDex {
                 band = ChatBackdropBand.BOTTOM,
                 sourceView = sourceView,
                 scrollTrackView = scrollTrackView,
-                fillColorArgb = resolveOpaqueChatBackgroundColor(
+                fillColorArgb = resolveOpaqueChatBackgroundColorArgb(
                     sourceView ?: footer,
                     isDark = darkMode,
-                    defaultColor = if (darkMode) ComposeColor(0xFF111111) else ComposeColor(0xFFEDEDED),
-                ).toArgb(),
+                    defaultArgb = if (darkMode) 0xFF111111.toInt() else 0xFFEDEDED.toInt(),
+                ),
                 isDark = darkMode,
             )
             if (footerGlassStates[footer] != nextGlassState) {
