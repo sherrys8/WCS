@@ -1479,7 +1479,7 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex {
         val estimatedWidth = estimateNaturalTitleWidth(title)
         val targetLeft: Float
         val targetRight: Float
-        if (estimatedWidth in 1f..(maxSymHalf * 2f - symMarginSlop) &&
+        if (estimatedWidth >= 1 && estimatedWidth.toFloat() <= maxSymHalf * 2f - symMarginSlop &&
             maxSymHalf >= 32f * density
         ) {
             targetLeft = (barCenter - maxSymHalf).coerceAtLeast(availLeft)
@@ -1515,9 +1515,9 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex {
     private fun centerTitleHierarchy(root: View, state: SeparatedHeaderState) {
         fun visit(view: View) {
             when (view) {
-                is LinearLayout -> centerGravity(view, state)
-                is RelativeLayout -> centerGravity(view, state)
-                is TextView -> centerGravity(view, state)
+                is LinearLayout -> centerGravity(view, view.gravity, state)
+                is RelativeLayout -> centerGravity(view, view.gravity, state)
+                is TextView -> centerGravity(view, view.gravity, state)
             }
             if (view is ViewGroup) {
                 for (index in 0 until view.childCount) visit(view.getChildAt(index))
@@ -1526,11 +1526,16 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex {
         visit(root)
     }
 
-    private fun centerGravity(view: View, state: SeparatedHeaderState) {
+    private fun centerGravity(view: View, gravity: Int, state: SeparatedHeaderState) {
         if (!state.savedTitleGravities.containsKey(view)) {
-            state.savedTitleGravities[view] = view.gravity
+            state.savedTitleGravities[view] = gravity
         }
-        if (view.gravity != Gravity.CENTER) view.gravity = Gravity.CENTER
+        if (gravity == Gravity.CENTER) return
+        when (view) {
+            is LinearLayout -> view.gravity = Gravity.CENTER
+            is RelativeLayout -> view.gravity = Gravity.CENTER
+            is TextView -> view.gravity = Gravity.CENTER
+        }
     }
 
     private fun estimateNaturalTitleWidth(root: View): Int {
