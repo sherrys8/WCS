@@ -1484,7 +1484,11 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex {
             if (bounds.bottom < band.top - verticalSlop || bounds.top > band.bottom + verticalSlop) {
                 return@forEach
             }
-            if (bounds.right <= minLeft || bounds.left >= maxRight) return@forEach
+            // 只收完整落在标题走廊内的叶子: 若某个叶子仅左缘进入走廊、右缘却伸到右胶囊,
+            // 它的边界会把中间胶囊拉出一大片空白 (标题实际只占左侧一小段)。
+            if (bounds.right <= minLeft || bounds.left >= maxRight || bounds.right > maxRight) {
+                return@forEach
+            }
             leaves += view to bounds
         }
         return leaves
