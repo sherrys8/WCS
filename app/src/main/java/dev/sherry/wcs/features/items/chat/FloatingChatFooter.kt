@@ -3,6 +3,7 @@ package dev.sherry.wcs.features.items.chat
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import androidx.compose.ui.graphics.Color as ComposeColor
 import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.Paint
@@ -61,6 +62,7 @@ import dev.sherry.wcs.features.items.chat.liquid.ChatGlassHost
 import dev.sherry.wcs.features.items.chat.liquid.ChatGlassRenderState
 import dev.sherry.wcs.features.items.chat.liquid.ChatGlassShadow
 import dev.sherry.wcs.features.items.chat.liquid.findChatGlassSources
+import dev.sherry.wcs.features.items.chat.liquid.resolveOpaqueChatBackgroundColor
 import dev.sherry.wcs.features.items.chat.FloatingChatFooter.PANEL_TOP_RESERVE_DP
 import dev.sherry.wcs.features.items.chat.FloatingChatFooter.maxPanelHeight
 import dev.sherry.wcs.features.items.chat.FloatingChatFooter.movePanelAbove
@@ -970,9 +972,11 @@ object FloatingChatFooter : ClickableFeature(), IResolveDex {
         val capsules = FooterCapsuleLayout.compute(refs, cornerRadiusDp, movePanelAbove, density)
         val darkMode = footer.context.isDarkMode
         val glassConfig = currentGlassConfig()
-        val useGlass = glassConfig.enabled && Build.VERSION.SDK_INT >= 33
-        decoration.visibility = if (useGlass) View.GONE else View.VISIBLE
-        if (useGlass) {
+        // 对齐 Hchat: API 33+ 胶囊始终由 Compose 玻璃宿主绘制;
+        // 关闭液态玻璃只关 backdrop + 折射, 走 fallbackSurfaceBrush 透出背景文字。
+        val useComposeHost = Build.VERSION.SDK_INT >= 33
+        decoration.visibility = if (useComposeHost) View.GONE else View.VISIBLE
+        if (useComposeHost) {
             val (sourceView, scrollTrackView) = footer.findAncestorChattingUILayout()
                 ?.let(::findChatGlassSources) ?: (null to null)
             val shadowScale = elevationDp.coerceIn(0, 16) / 4f
@@ -1000,7 +1004,11 @@ object FloatingChatFooter : ClickableFeature(), IResolveDex {
                 band = ChatBackdropBand.BOTTOM,
                 sourceView = sourceView,
                 scrollTrackView = scrollTrackView,
-                fillColorArgb = if (darkMode) 0xFF242424.toInt() else 0xFFF7F7F7.toInt(),
+                fillColorArgb = resolveOpaqueChatBackgroundColor(
+                    sourceView ?: footer,
+                    isDark = darkMode,
+                    defaultColor = if (darkMode) ComposeColor(0xFF111111) else ComposeColor(0xFFEDEDED),
+                ).toArgb(),
                 isDark = darkMode,
             )
             if (footerGlassStates[footer] != nextGlassState) {

@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import androidx.compose.ui.graphics.Color as ComposeColor
 import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.Paint
@@ -64,6 +65,7 @@ import dev.sherry.wcs.features.items.chat.liquid.ChatGlassHost
 import dev.sherry.wcs.features.items.chat.liquid.ChatGlassRenderState
 import dev.sherry.wcs.features.items.chat.liquid.ChatGlassShadow
 import dev.sherry.wcs.features.items.chat.liquid.findChatGlassSources
+import dev.sherry.wcs.features.items.chat.liquid.resolveOpaqueChatBackgroundColor
 import dev.sherry.wcs.preferences.WePrefs.Companion.prefOption
 import dev.sherry.wcs.ui.content.AlertDialogContent
 import dev.sherry.wcs.ui.content.TextButton
@@ -585,8 +587,12 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex {
                 drawCards(canvas, shadowPaint)
                 shadowPaint.clearShadowLayer()
             }
-            fillPaint.color = surfaceColor
-            drawCards(canvas, fillPaint)
+            // 阴影 pass 已用 surfaceColor 填充过胶囊, 不再重复画一遍:
+            // 否则 0xE0 叠加两次会变成 ~98.6% 不透明, 把背后聊天文字盖死。
+            if (shadowRadius <= 0f) {
+                fillPaint.color = surfaceColor
+                drawCards(canvas, fillPaint)
+            }
             if (strokeWidth > 0f) {
                 strokePaint.strokeWidth = strokeWidth
                 strokePaint.color = strokeColor
@@ -1466,9 +1472,12 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex {
         }
 
         val glassConfig = currentGlassConfig()
-        val useGlass = glassConfig.enabled && Build.VERSION.SDK_INT >= 33
-        state.decoration.visibility = if (useGlass) View.GONE else View.VISIBLE
-        if (useGlass) {
+        // 对齐 Hchat: API 33+ 胶囊始终由 Compose 玻璃宿主绘制;
+        // 关闭液态玻璃只关 backdrop + 折射, 走 fallbackSurfaceBrush (84%/80% 渐变) 透出背景文字,
+        // 旧 View 装饰层仅作 API < 33 兜底。
+        val useComposeHost = Build.VERSION.SDK_INT >= 33
+        state.decoration.visibility = if (useComposeHost) View.GONE else View.VISIBLE
+        if (useComposeHost) {
             val (sourceView, scrollTrackView) = findChatGlassSources(state.layout)
             val caps = buildList {
                 if (!leftCard.isEmpty) {
@@ -1521,7 +1530,15 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex {
                 band = ChatBackdropBand.TOP,
                 sourceView = sourceView,
                 scrollTrackView = scrollTrackView,
-                fillColorArgb = state.surfaceColor,
+                fillColorArgb = resolveOpaqueChatBackgroundColor(
+                    state.layout,
+                    isDark = state.root.context.isDarkMode,
+                    defaultColor = if (state.root.context.isDarkMode) {
+                        ComposeColor(0xFF111111)
+                    } else {
+                        ComposeColor(0xFFEDEDED)
+                    },
+                ).toArgb(),
                 isDark = state.root.context.isDarkMode,
                 refreshToken = state.glassRefreshToken,
             )

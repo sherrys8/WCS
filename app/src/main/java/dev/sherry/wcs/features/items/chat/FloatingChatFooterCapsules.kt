@@ -491,8 +491,11 @@ internal class FooterCapsuleDecorationView(context: Context) : View(context) {
             drawCapsules(canvas, shadowPaint)
             shadowPaint.clearShadowLayer()
         }
-        fillPaint.color = surfaceColor
-        drawCapsules(canvas, fillPaint)
+        // 阴影 pass 已用 surfaceColor 填充过胶囊, 不再重复画一遍, 避免表面过于不透明。
+        if (shadowRadius <= 0f) {
+            fillPaint.color = surfaceColor
+            drawCapsules(canvas, fillPaint)
+        }
         if (strokeWidth > 0f) {
             strokePaint.strokeWidth = strokeWidth
             strokePaint.color = strokeColor

@@ -73,8 +73,9 @@ internal data class ChatGlassRenderState(
 /**
  * 嵌入微信原生标题栏/输入栏的 Compose 玻璃叠层宿主。
  *
- * 与 WCS 现有的纯 View 装饰层互斥使用：玻璃开启时装饰层不绘制，由此宿主绘制；
- * 玻璃关闭时宿主清空胶囊，装饰层沿用原有纯色绘制路径，保证零回归。
+ * 与 WCS 现有的纯 View 装饰层互斥使用：API 33+ 始终由此宿主绘制胶囊，
+ * 关闭液态玻璃时仅关闭 backdrop + 折射并改用 fallbackSurfaceBrush (84%/80% 渐变)
+ * 透出背景聊天文字，与 Hchat 行为一致；旧 View 装饰层仅作 API < 33 兜底。
  */
 internal class ChatGlassHost(
     context: Context,
