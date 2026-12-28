@@ -21,6 +21,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
@@ -132,25 +133,21 @@ internal class ChatGlassHost(
         }
     }
 
-    override fun layout(l: Int, t: Int, r: Int, b: Int) {
-        if (zeroMeasure && r - l <= 0 && b - t <= 0 && width > 0 && height > 0) return
-        super.layout(l, t, r, b)
-    }
-
+    /** ViewGroup.layout 是 final: 父容器按 0×0 排版时忽略, 实际几何由 [layoutFor] 公开 API 展开。 */
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
-        if (!zeroMeasure) {
-            super.onLayout(changed, l, t, r, b)
+        if (zeroMeasure) {
+            if (r - l > 0 && b - t > 0) layoutComposeView(r - l, b - t)
             return
         }
-        val w = r - l
-        val h = b - t
-        if (w > 0 && h > 0) {
-            composeView.measure(
-                MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY),
-                MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY),
-            )
-            composeView.layout(0, 0, w, h)
-        }
+        super.onLayout(changed, l, t, r, b)
+    }
+
+    private fun layoutComposeView(w: Int, h: Int) {
+        composeView.measure(
+            MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY),
+            MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY),
+        )
+        composeView.layout(0, 0, w, h)
     }
 
     /** 与 [FooterCapsuleDecorationView.layoutFor] 同步展开, 不参与父容器测量与排版。 */
@@ -160,7 +157,8 @@ internal class ChatGlassHost(
         val right = footer.width + shadowPadding
         val bottom = footer.height + shadowPadding
         if (this.left != left || this.top != top || this.right != right || this.bottom != bottom) {
-            layout(left, top, right, bottom)
+            setLeftTopRightBottom(left, top, right, bottom)
+            if (zeroMeasure) layoutComposeView(right - left, bottom - top)
         }
     }
 
@@ -190,7 +188,7 @@ internal fun findChatGlassSources(layout: View): Pair<View?, View?> {
         }
     }
     visit(layout)
-    return content ?: layout to scroll
+    return (content ?: layout) to scroll
 }
 
 @Composable
