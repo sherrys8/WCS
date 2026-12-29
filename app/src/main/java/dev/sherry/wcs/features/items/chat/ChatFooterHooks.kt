@@ -9,7 +9,6 @@ import dev.sherry.wcs.dexkit.dsl.dexMethod
 import dev.sherry.wcs.features.api.ui.WeChatInputBarMenuApi
 import dev.sherry.wcs.features.core.ApiFeature
 import dev.sherry.wcs.features.core.FeatureCategoryIds
-import dev.sherry.wcs.ui.utils.findViewByChildIndexes
 import dev.sherry.wcs.ui.utils.findViewsWhich
 
 object ChatFooterHooks : ApiFeature(), IResolveDex {
@@ -29,31 +28,32 @@ object ChatFooterHooks : ApiFeature(), IResolveDex {
     override fun onEnable() {
         methodInitSmileyBtn.hookAfter {
             val chatFooter = thisObject as ChatFooter
-            val searchedView = chatFooter.findViewByChildIndexes(0)!!
-            val imgButtons = searchedView.findViewsWhich { view ->
+            // 分体式悬浮底栏会在 ChatFooter 的 index 0 注入胶囊装饰层 / 玻璃宿主,
+            // 不能再按 findViewByChildIndexes(0) 定位原生输入栏, 否则 WeImageButton 列表为空,
+            // 长按「+」号菜单与语音 / 表情面板都会失效。改为在整棵子树中定位原生按钮。
+            val imgButtons = chatFooter.findViewsWhich { view ->
                 view.javaClass.simpleName == "WeImageButton"
             }.map { it as ImageButton }.toList()
+            if (imgButtons.isEmpty()) return@hookAfter
 
             if (VoicePanel.isEnabled) {
-                val voiceBtn = imgButtons.first()
-                voiceBtn.setOnLongClickListener { view ->
+                imgButtons.firstOrNull()?.setOnLongClickListener { view ->
                     VoicePanel.openPanel(view)
                     true
                 }
             }
 
             if (StickerPanel.isEnabled) {
-                val emojiBtn = imgButtons[1]
-                emojiBtn.setOnLongClickListener { v ->
+                imgButtons.getOrNull(1)?.setOnLongClickListener { v ->
                     StickerPanel.openPanel(v)
                     true
                 }
             }
 
             val menuBtn = imgButtons.last()
-            val sendBtn = WeChatInputBarMenuApi.findSendButton(chatFooter)
+            val sendBtn = runCatching { WeChatInputBarMenuApi.findSendButton(chatFooter) }.getOrNull()
 
-            listOf(menuBtn, sendBtn).forEach {
+            listOfNotNull(menuBtn, sendBtn).forEach {
                 it.setOnLongClickListener { view ->
                     WeChatInputBarMenuApi.showMenu(view.context, chatFooter)
                     true

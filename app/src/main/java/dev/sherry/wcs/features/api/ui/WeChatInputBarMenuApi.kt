@@ -26,7 +26,6 @@ import dev.sherry.wcs.ui.content.Button
 import dev.sherry.wcs.ui.content.m3.BaseWidget
 import dev.sherry.wcs.ui.content.m3.LocalSegmentedItemShape
 import dev.sherry.wcs.ui.content.m3.lazySegmentedItems
-import dev.sherry.wcs.ui.utils.findViewByChildIndexes
 import dev.sherry.wcs.ui.utils.findViewWhich
 import dev.sherry.wcs.ui.utils.showComposeDialog
 import dev.sherry.wcs.utils.WeLogger
@@ -76,16 +75,16 @@ object WeChatInputBarMenuApi : ApiFeature(), IResolveDex {
     }
 
     /**
-     * 在 ChatFooter 内定位原生发送按钮 (第 0 个子视图中文本为 "发送"/"send" 的 Button)。
+     * 在 ChatFooter 内定位原生发送按钮 (文本为 "发送"/"send" 的 Button)。
+     * 分体式悬浮底栏会在 index 0 注入装饰层 / 玻璃宿主，因此遍历整棵子树定位。
      */
     fun findSendButton(chatFooter: ChatFooter): AndroidButton =
-        chatFooter.findViewByChildIndexes(0)!!
-            .findViewWhich { view ->
-                view.javaClass.name == "android.widget.Button" && run {
-                    val text = (view as AndroidButton).text?.toString()?.trim() ?: ""
-                    text == "发送" || text.equals("send", ignoreCase = true)
-                }
-            }!! as AndroidButton
+        chatFooter.findViewWhich { view ->
+            view.javaClass.name == "android.widget.Button" && run {
+                val text = (view as AndroidButton).text?.toString()?.trim() ?: ""
+                text == "发送" || text.equals("send", ignoreCase = true)
+            }
+        }!! as AndroidButton
 
     /**
      * 模拟用户点击原生发送按钮: 取发送按钮上的 OnClickListener
